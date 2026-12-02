@@ -1,0 +1,4 @@
+# Cloud Pricing Sync Script Dependencies
+google-cloud-billing>=1.11.0
+google-auth>=2.22.0
+psycopg2-binary>=2.9.9

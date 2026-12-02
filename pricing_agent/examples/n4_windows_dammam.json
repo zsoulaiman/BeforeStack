@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "web-servers",
+      "service": "Compute Engine",
+      "description": "2 Windows web servers, always on, on-demand",
+      "params": {
+        "instances": 2,
+        "machine_type": "n4-standard-8",
+        "operating_system": "Windows Server",
+        "provisioning_model": "Regular",
+        "boot_disk_type": "Hyperdisk Balanced",
+        "boot_disk_size_gib": 200,
+        "region": "me-central2",
+        "hours_per_month": 730
+      }
+    }
+  ]
+}

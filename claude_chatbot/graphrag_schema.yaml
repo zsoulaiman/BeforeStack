@@ -1,0 +1,54 @@
+domain: presales_multicloud
+entities:
+  CloudService:
+    identity_keys: [name, provider]
+    aliases: [service, product]
+  Provider:
+    identity_keys: [name]
+    aliases: [cloud, vendor]
+  Architecture:
+    identity_keys: [name]
+  PricingModel:
+    identity_keys: [name]
+  Client:
+    identity_keys: [name]
+  Industry:
+    identity_keys: [name]
+  Region:
+    identity_keys: [name]
+  Compliance:
+    identity_keys: [name]
+  Objection:
+    identity_keys: [name]
+  Resolution:
+    identity_keys: [name]
+  Deal:
+    identity_keys: [name]
+  Competitor:
+    identity_keys: [name]
+relationships:
+  USES:
+    from: [Architecture, Client]
+    to: [CloudService, Provider]
+  HOSTED_ON:
+    from: [CloudService]
+    to: [Provider]
+  REQUIRES:
+    from: [Architecture, Deal]
+    to: [Compliance, Region]
+  BLOCKED_BY:
+    from: [Deal, Architecture]
+    to: [Objection]
+  RESOLVED_BY:
+    from: [Objection]
+    to: [Resolution]
+  COMPETES_WITH:
+    from: [Provider, Competitor, CloudService]
+    to: [Competitor, Provider, CloudService]
+  PRICED_BY:
+    from: [CloudService]
+    to: [PricingModel]
+settings:
+  normalize_aliases: true
+  min_confidence: 0.6
+  dedupe_threshold: 0.92

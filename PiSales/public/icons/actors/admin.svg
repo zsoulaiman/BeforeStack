@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <circle cx="32" cy="18" r="10" fill="#DC2626"/>
+  <path d="M14 54c0-9.941 8.059-18 18-18s18 8.059 18 18" fill="#DC2626"/>
+  <!-- Shield icon -->
+  <path d="M32 34v16M26 40h12" stroke="white" stroke-width="3" stroke-linecap="round"/>
+  <!-- Crown -->
+  <path d="M24 12l4-6 4 4 4-4 4 6" stroke="#FCD34D" stroke-width="2" fill="none"/>
+</svg>

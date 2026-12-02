@@ -1,0 +1,24 @@
+# =============================================================================
+# PiSales backend — OPTIONAL extras: Diana Cognitive Core
+#
+# These ML libraries power the Diana Cognitive Core's learning engine
+# (cost / availability prediction + causal analysis). They are imported
+# lazily / behind try-except in diana/learning_engine.py, so without them the
+# /diana/{query,plan,improve,feedback} endpoints degrade gracefully (the core
+# still loads; ML-backed predictions simply fall back to heuristics).
+#
+# (The heavy ATLAS simulation engine + its Ray distributed backend were removed
+# during the architecture overhaul.)
+#
+# Install:
+#   docker build --build-arg BUILD_EXTRAS=cognitive ./claude_chatbot
+#   # or locally:  uv pip install -r requirements-cognitive.txt
+#
+# Note: numpy is already a base dependency (requirements.txt); dowhy pulls
+# scipy / statsmodels / pandas transitively.
+# =============================================================================
+
+# Diana Cognitive Core ML
+xgboost==2.1.2
+dowhy==0.11.1
+pandas>=2.2,<2.3

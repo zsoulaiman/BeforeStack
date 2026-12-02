@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="8" y="8" width="48" height="48" rx="8" fill="#F59E0B" fill-opacity="0.2" stroke="#F59E0B" stroke-width="2"/>
+  <!-- Wrench -->
+  <path d="M20 44l8-8 4 4-8 8a2.83 2.83 0 01-4-4z" fill="#F59E0B"/>
+  <path d="M28 36l6-6a6 6 0 00-8.49-8.49l6 6-2 4-4 2-6-6A6 6 0 0028 36z" fill="#F59E0B"/>
+  <!-- Gear -->
+  <circle cx="44" cy="24" r="6" fill="none" stroke="#F59E0B" stroke-width="2"/>
+  <circle cx="44" cy="24" r="2" fill="#F59E0B"/>
+  <path d="M44 16v2M44 30v2M52 24h-2M38 24h-2M49.66 18.34l-1.42 1.42M39.76 28.24l-1.42 1.42M49.66 29.66l-1.42-1.42M39.76 19.76l-1.42-1.42" stroke="#F59E0B" stroke-width="2"/>
+</svg>

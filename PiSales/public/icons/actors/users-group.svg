@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Center user -->
+  <circle cx="32" cy="18" r="10" fill="#4F46E5"/>
+  <path d="M16 52c0-8.837 7.163-16 16-16s16 7.163 16 16" fill="#4F46E5"/>
+  <!-- Left user -->
+  <circle cx="14" cy="22" r="7" fill="#818CF8"/>
+  <path d="M4 48c0-5.523 4.477-10 10-10s10 4.477 10 10" fill="#818CF8"/>
+  <!-- Right user -->
+  <circle cx="50" cy="22" r="7" fill="#818CF8"/>
+  <path d="M40 48c0-5.523 4.477-10 10-10s10 4.477 10 10" fill="#818CF8"/>
+</svg>

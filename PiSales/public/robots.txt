@@ -1,0 +1,30 @@
+# PiSales Robots.txt
+
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /platform/
+
+# Sitemap
+Sitemap: https://pisales.cloud/sitemap.xml
+
+# AI/LLM Crawlers
+User-agent: GPTBot
+Allow: /
+Allow: /llm.txt
+
+User-agent: ChatGPT-User
+Allow: /
+Allow: /llm.txt
+
+User-agent: Claude-Web
+Allow: /
+Allow: /llm.txt
+
+User-agent: Anthropic-AI
+Allow: /
+Allow: /llm.txt
+
+User-agent: Google-Extended
+Allow: /
+Allow: /llm.txt

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Input layer -->
+  <circle cx="12" cy="16" r="5" fill="#EC4899"/>
+  <circle cx="12" cy="32" r="5" fill="#EC4899"/>
+  <circle cx="12" cy="48" r="5" fill="#EC4899"/>
+  <!-- Hidden layer -->
+  <circle cx="32" cy="12" r="5" fill="#8B5CF6"/>
+  <circle cx="32" cy="28" r="5" fill="#8B5CF6"/>
+  <circle cx="32" cy="44" r="5" fill="#8B5CF6"/>
+  <circle cx="32" cy="56" r="4" fill="#8B5CF6"/>
+  <!-- Output layer -->
+  <circle cx="52" cy="24" r="5" fill="#10B981"/>
+  <circle cx="52" cy="40" r="5" fill="#10B981"/>
+  <!-- Connections -->
+  <g stroke="#64748B" stroke-width="1" opacity="0.6">
+    <line x1="17" y1="16" x2="27" y2="12"/>
+    <line x1="17" y1="16" x2="27" y2="28"/>
+    <line x1="17" y1="32" x2="27" y2="28"/>
+    <line x1="17" y1="32" x2="27" y2="44"/>
+    <line x1="17" y1="48" x2="27" y2="44"/>
+    <line x1="37" y1="12" x2="47" y2="24"/>
+    <line x1="37" y1="28" x2="47" y2="24"/>
+    <line x1="37" y1="28" x2="47" y2="40"/>
+    <line x1="37" y1="44" x2="47" y2="40"/>
+  </g>
+</svg>

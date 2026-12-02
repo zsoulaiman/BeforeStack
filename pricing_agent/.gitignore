@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# Secrets (ANTHROPIC_API_KEY, PRICING_AGENT_TOKEN) — never commit.
+.env
+.env.*
+!.env.example
+# Runtime state: learned recipes and downloaded exports.
+data/

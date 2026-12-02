@@ -1,0 +1,58 @@
+# Python virtual envs and caches
+.venv/
+venv/
+env/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Lockfiles / build metadata not needed in image
+uv.lock
+pyproject.toml
+requirements-dev.txt
+
+# Git / IDE / OS
+.git/
+.gitignore
+.gitattributes
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
+# Documentation
+*.md
+README*
+docs/
+
+# Local dev data that should not be baked into the image
+RAG/data/
+RAG/backups/
+uploads/
+database/
+architecture_states/
+static/cache/
+
+# Logs
+*.log
+logs/
+
+# Tests / diagnostics
+tests/
+test_*.py
+*_test.py
+diagnose.py
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service_accounts/

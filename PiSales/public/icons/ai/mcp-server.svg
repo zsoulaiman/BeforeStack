@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="8" y="12" width="48" height="40" rx="6" fill="#14B8A6" fill-opacity="0.2" stroke="#14B8A6" stroke-width="2"/>
+  <!-- Server rack -->
+  <rect x="20" y="18" width="24" height="8" rx="2" fill="#14B8A6"/>
+  <rect x="20" y="28" width="24" height="8" rx="2" fill="#14B8A6"/>
+  <rect x="20" y="38" width="24" height="8" rx="2" fill="#14B8A6"/>
+  <!-- LED indicators -->
+  <circle cx="38" cy="22" r="2" fill="#4ADE80"/>
+  <circle cx="38" cy="32" r="2" fill="#4ADE80"/>
+  <circle cx="38" cy="42" r="2" fill="#4ADE80"/>
+  <!-- Lines on server -->
+  <line x1="24" y1="22" x2="32" y2="22" stroke="white" stroke-width="1.5"/>
+  <line x1="24" y1="32" x2="32" y2="32" stroke="white" stroke-width="1.5"/>
+  <line x1="24" y1="42" x2="32" y2="42" stroke="white" stroke-width="1.5"/>
+</svg>

@@ -1,0 +1,65 @@
+# Node / Next build artifacts
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Git / IDE / OS
+.git/
+.gitignore
+.gitattributes
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local dev / test artifacts
+testsprite_tests/
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Documentation (do not need in runtime image)
+*.md
+DATABASE.md
+README*
+
+# Local env / secrets (compose mounts these as volumes)
+.env
+.env.*
+!.env.example
+mistio-account.json
+*.pem
+*.key
+
+# Database / migration scripts (run via separate init job, not bundled in app image)
+migrations/
+scripts/sync-*.py
+scripts/test-*.ts
+scripts/init-*.sh
+scripts/requirements.txt
+
+# Sibling repos that should never be in this build context
+../claude_chatbot/
+../pisales-diana-extension/
+../neo4j-init/
+../postgres-init/
+../nginx/
+
+# Public assets confirmed unused (zero references in source)
+public/Images-insights/
+public/Reports/
+
+# Editor scratch / OS
+.DS_Store
+Thumbs.db

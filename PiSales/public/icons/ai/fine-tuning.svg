@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="8" y="8" width="48" height="48" rx="8" fill="#14B8A6" fill-opacity="0.2" stroke="#14B8A6" stroke-width="2"/>
+  <!-- Sliders -->
+  <line x1="16" y1="24" x2="48" y2="24" stroke="#14B8A6" stroke-width="2"/>
+  <circle cx="28" cy="24" r="4" fill="#14B8A6"/>
+  <line x1="16" y1="36" x2="48" y2="36" stroke="#14B8A6" stroke-width="2"/>
+  <circle cx="40" cy="36" r="4" fill="#14B8A6"/>
+  <line x1="16" y1="48" x2="48" y2="48" stroke="#14B8A6" stroke-width="2"/>
+  <circle cx="22" cy="48" r="4" fill="#14B8A6"/>
+  <!-- Sparkle -->
+  <path d="M48 12l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#14B8A6"/>
+</svg>

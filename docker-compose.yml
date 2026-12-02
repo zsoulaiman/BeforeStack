@@ -1,0 +1,278 @@
+services:
+  pisales:
+    build:
+      context: ./PiSales
+      dockerfile: Dockerfile
+      cache_from:
+        - pisales-platform:latest
+    image: pisales-platform:latest
+    container_name: pisales-backup-platform
+    # Published on loopback only so a reverse proxy running on the HOST (rather
+    # than the bundled nginx service below) can reach the app via
+    # `upstream pisales_app { server localhost:3000; }`. Without this the host
+    # nginx gets connection-refused and the whole site returns 502.
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      # ENV gates the local-only service-account-key fallback (WS0.2).
+      # Production deployments omit/override this and use Workload Identity.
+      - ENV=${ENV:-local}
+      - NEXT_PUBLIC_BACKEND_URL=
+      # Secrets are supplied via the gitignored .env file (see .env.example).
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_REDIRECT_URI=${GOOGLE_REDIRECT_URI:-https://psales.ismena.me/api/auth/google/callback}
+      - SMTP_HOST=${SMTP_HOST:-smtp.hostinger.com}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_SECURE=${SMTP_SECURE:-true}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_FROM=${SMTP_FROM:-info@psales.me}
+      - SMTP_FROM_NAME=${SMTP_FROM_NAME:-PiSales}
+      # Bootstrap admin account (replaces hardcoded CEO credentials in lib/db.ts)
+      - ADMIN_BOOTSTRAP_EMAIL=${ADMIN_BOOTSTRAP_EMAIL}
+      - ADMIN_BOOTSTRAP_PASSWORD=${ADMIN_BOOTSTRAP_PASSWORD}
+      - ADMIN_BOOTSTRAP_NAME=${ADMIN_BOOTSTRAP_NAME:-Platform Admin}
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/platform_db
+      - PLATFORM_DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/platform_db
+      - ENTERPRISE_DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/enterprise_db
+      - REDIS_URL=redis://redis:6379/1
+      - GCS_BUCKET_NAME=custom_platform
+      - GCS_PLATFORM_BUCKET=custom_platform
+      - GCS_ENTERPRISE_BUCKET=enterprise_platform
+      - GCS_SERVICE_ACCOUNT_PATH=/app/mistio-account.json
+      - USE_LOCAL_STORAGE=true
+      - LOCAL_STORAGE_PATH=/app/uploads
+      - IAP_ENABLED=false
+      - COOKIE_SECURE=false
+      # Claude API key (only AI provider used)
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      # Claude model tiers — single source of truth in PiSales/lib/ai/models.ts.
+      # NOTE: claude-sonnet-4-20250514 / claude-opus-4-20250514 retire 2026-06-15.
+      - MODEL_TIER_FAST=${MODEL_TIER_FAST:-claude-haiku-4-5-20251001}
+      - MODEL_TIER_WORK=${MODEL_TIER_WORK:-claude-sonnet-4-6}
+      - MODEL_TIER_FRONTIER=${MODEL_TIER_FRONTIER:-claude-opus-4-5-20251101}
+      - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY}
+      - SKRIBBY_API_KEY=${SKRIBBY_API_KEY}
+      - RECALL_API_KEY=${RECALL_API_KEY}
+      - RECALL_WEBHOOK_URL=${RECALL_WEBHOOK_URL}
+    volumes:
+      - pisales_uploads:/app/uploads
+      - ./PiSales/mistio-account.json:/app/mistio-account.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3000', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})\""]
+      interval: 30s
+      timeout: 30s
+      start_period: 120s
+      retries: 5
+
+  backend:
+    build:
+      context: ./claude_chatbot
+      dockerfile: Dockerfile
+      args:
+        # Set to "cognitive" (or pass via env:
+        # BUILD_EXTRAS=cognitive docker compose build backend) to install the
+        # Diana Cognitive Core ML libs (XGBoost / DoWhy). Default = empty -> slim
+        # image; the /diana/{query,plan,improve} endpoints still work but their
+        # ML-backed predictions fall back to heuristics.
+        BUILD_EXTRAS: ${BUILD_EXTRAS:-}
+        # Set INSTALL_MULTICLOUD=1 (env) to bake in boto3 + azure SDKs for the
+        # live aws.*/azure.* ops tool paths. Default empty -> mocks only.
+        INSTALL_MULTICLOUD: ${INSTALL_MULTICLOUD:-}
+      cache_from:
+        - pisales-backend:latest
+    image: pisales-backend:latest
+    container_name: pisales-backup-backend
+    # Published on loopback only so a reverse proxy running on the HOST (rather
+    # than the bundled nginx service below) can reach the API via
+    # `upstream pisales_backend { server localhost:8000; }`. Without this the
+    # host nginx gets connection-refused and every backend route returns 502.
+    # Not bound to 0.0.0.0 — the API must not be publicly reachable.
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    environment:
+      - PORT=8000
+      # ENV gates the local-only service-account-key fallback (WS0.2).
+      # Production deployments override to non-local and use Workload Identity.
+      - ENV=${ENV:-local}
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/platform_db
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=platform_db
+      - DB_USER=postgres
+      - DB_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      # Enterprise database (separate from platform)
+      - ENTERPRISE_DB_HOST=postgres
+      - ENTERPRISE_DB_PORT=5432
+      - ENTERPRISE_DB_NAME=enterprise_db
+      - ENTERPRISE_DB_USER=postgres
+      - ENTERPRISE_DB_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - REDIS_URL=redis://redis:6379/0
+      - GCS_BUCKET_NAME=custom_platform
+      - GCS_PLATFORM_BUCKET=custom_platform
+      - GCS_ENTERPRISE_BUCKET=enterprise_platform
+      - GCS_SERVICE_ACCOUNT_PATH=/app/mistio-account.json
+      # Claude API key (only AI provider used)
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - JINA_API_KEY=${JINA_API_KEY}
+      # Diana AI model configuration — centralised tiers (see config/models.py).
+      # NOTE: claude-sonnet-4-20250514 / claude-opus-4-20250514 retire 2026-06-15.
+      - MODEL_TIER_FAST=${MODEL_TIER_FAST:-claude-haiku-4-5-20251001}
+      - MODEL_TIER_WORK=${MODEL_TIER_WORK:-claude-sonnet-4-6}
+      - MODEL_TIER_FRONTIER=${MODEL_TIER_FRONTIER:-claude-opus-4-5-20251101}
+      - DIANA_AGENT_MAX_TOKENS=8192
+      - DIANA_PROMPT_DEBUG=1
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env}
+      # Vector store (Qdrant replaces Neo4j for RAG)
+      - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
+      - QDRANT_API_KEY=${QDRANT_API_KEY:-}
+      - QDRANT_COLLECTION=${QDRANT_COLLECTION:-chunk_embedding}
+      # Pricing Agent (official Google Cloud calculator). Diana's
+      # `estimate_pricing` tool is advertised only when the token is set.
+      - PRICING_AGENT_URL=${PRICING_AGENT_URL:-http://pricing-agent:8100}
+      - PRICING_AGENT_TOKEN=${PRICING_AGENT_TOKEN:-}
+      - PRICING_AGENT_TIMEOUT_S=${PRICING_AGENT_TIMEOUT_S:-600}
+    volumes:
+      - backend_states:/app/architecture_states
+      - backend_static:/app/static
+      - ./claude_chatbot/main.py:/app/main.py
+      - ./claude_chatbot/architecture_enhancements.py:/app/architecture_enhancements.py
+      - ./claude_chatbot/RAG/data:/app/RAG/data
+      - ./claude_chatbot/RAG/backups:/app/RAG/backups
+      - ./PiSales/mistio-account.json:/app/mistio-account.json:ro
+      - backend_versions:/app/architecture_versions
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks:
+      - app-network
+    healthcheck:
+      # Use python (always present in the image) instead of curl, which is not
+      # installed in the slim runtime image.
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+  nginx:
+    image: nginx:alpine
+    container_name: pisales-backup-nginx
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+      - "8444:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - pisales
+      - backend
+    networks:
+      - app-network
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: pisales-backup-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=platform_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: pisales-backup-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: pisales-qdrant
+    restart: unless-stopped
+    # No API key for local dev: Qdrant treats an EMPTY QDRANT__SERVICE__API_KEY
+    # as "auth enabled with empty key" (returns 401), so we omit it entirely and
+    # run keyless within the private app-network. To enable auth, set
+    # QDRANT__SERVICE__API_KEY here AND QDRANT_API_KEY in .env to the same value.
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - app-network
+
+  pricing-agent:
+    # Prices Google Cloud workloads on the official Google Cloud Pricing
+    # Calculator (headless Chromium driven by Claude). Internal only: no
+    # published ports; the backend reaches it at http://pricing-agent:8100.
+    build:
+      context: ./pricing_agent
+      dockerfile: Dockerfile
+    image: pisales-pricing-agent:latest
+    container_name: pisales-pricing-agent
+    restart: unless-stopped
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - MODEL_TIER_WORK=${MODEL_TIER_WORK:-claude-sonnet-4-6}
+      - PRICING_AGENT_TOKEN=${PRICING_AGENT_TOKEN:-}
+      - PRICING_REDIS_URL=redis://redis:6379/2
+      - PRICING_MAX_CONCURRENCY=${PRICING_MAX_CONCURRENCY:-1}
+    volumes:
+      # Learned calculator recipes survive restarts and redeploys.
+      - pricing_recipes:/app/data/recipes
+    # Chromium needs far more shared memory than Docker's 64 MB default.
+    shm_size: "1gb"
+    mem_limit: 2g
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  pisales_uploads:
+  backend_states:
+  backend_static:
+  backend_versions:
+  postgres_data:
+  redis_data:
+  qdrant_data:
+  pricing_recipes:

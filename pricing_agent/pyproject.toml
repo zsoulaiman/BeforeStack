@@ -1,0 +1,69 @@
+# Runtime dependencies are locked with hashes in requirements.lock (used by the
+# Dockerfile). Regenerate after changing dependencies, keeping a 7-day release age:
+#   uv pip compile pyproject.toml --universal --python-version 3.12 \
+#     --exclude-newer <today-7d> --generate-hashes -o requirements.lock
+[project]
+name = "pricing-agent"
+version = "0.1.0"
+description = "AI agent that prices Google Cloud workloads by operating the official Google Cloud Pricing Calculator and returning a verified, SKU-level report."
+requires-python = ">=3.11"
+dependencies = [
+    # Browser automation. Pinned exactly: the Chromium build is tied to the
+    # package version, and the Docker base image tag must match it.
+    "playwright==1.62.0",
+    # Kept on the same major line as the backend (claude_chatbot). The 1.x
+    # line was only days old when this was written; bump deliberately.
+    "anthropic>=0.75.0,<1",
+    "pydantic>=2.12.0",
+    "pydantic-settings>=2.12.0",
+    "fastapi>=0.122.0",
+    "uvicorn[standard]>=0.38.0",
+    "redis>=5.0.0",
+    "httpx>=0.28.0",
+    # Playwright's accessibility snapshot is emitted as YAML.
+    "pyyaml>=6.0.2",
+]
+
+[project.optional-dependencies]
+# Validating the agent against historical costing workbooks (CLI only; not
+# needed by the service image).
+validation = [
+    "openpyxl>=3.1.5",
+]
+dev = [
+    "openpyxl>=3.1.5",
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "black>=24.0",
+]
+
+[project.scripts]
+pricing-agent = "pricing_agent.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pricing_agent"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.black]
+target-version = ["py311"]
+line-length = 88
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q -m 'not live'"
+markers = [
+    "live: drives the real Google Cloud Pricing Calculator over the network (opt in with -m live)",
+]

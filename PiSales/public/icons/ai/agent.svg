@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="12" y="12" width="40" height="40" rx="8" fill="#10B981" fill-opacity="0.2" stroke="#10B981" stroke-width="2"/>
+  <!-- Robot head -->
+  <rect x="20" y="18" width="24" height="20" rx="4" fill="#10B981"/>
+  <!-- Eyes -->
+  <circle cx="27" cy="26" r="3" fill="white"/>
+  <circle cx="37" cy="26" r="3" fill="white"/>
+  <circle cx="27" cy="26" r="1.5" fill="#1F2937"/>
+  <circle cx="37" cy="26" r="1.5" fill="#1F2937"/>
+  <!-- Mouth -->
+  <rect x="26" y="32" width="12" height="3" rx="1" fill="white"/>
+  <!-- Antenna -->
+  <path d="M32 18v-6" stroke="#10B981" stroke-width="2"/>
+  <circle cx="32" cy="10" r="2" fill="#10B981"/>
+  <!-- Body indicator -->
+  <rect x="26" y="42" width="12" height="6" rx="2" fill="#10B981"/>
+</svg>

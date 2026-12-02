@@ -1,0 +1,66 @@
+# =============================================================================
+# Development override — bind-mounted source + hot reload for both tiers.
+#
+#   Frontend  http://localhost:3000   (Next.js dev server, HMR)
+#   Backend   http://localhost:8000   (uvicorn --reload)
+#   Qdrant    http://localhost:6333   ·   Postgres :5432 (via container)
+#
+# Run it (any of):
+#   ./dev.ps1 up --build            # Windows PowerShell wrapper
+#   ./dev.sh  up --build            # bash wrapper
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Source edits under PiSales/ and claude_chatbot/ are reflected live — file
+# watching uses POLLING (WATCHPACK/WATCHFILES) because inotify is unreliable
+# over Docker Desktop/Windows bind mounts.
+# =============================================================================
+services:
+  backend:
+    # Reuses the prod runtime image (deps at /opt/venv). In dev we run uvicorn
+    # directly instead of the image's docker-entrypoint.sh — the bind mount would
+    # otherwise expose a Windows (CRLF) copy of that script, which the kernel
+    # can't exec ("/bin/bash\r"). Running uvicorn directly also skips the startup
+    # RAG auto-ingest for faster reloads.
+    entrypoint: ["/opt/venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    environment:
+      - WATCHFILES_FORCE_POLLING=true   # uvicorn/watchfiles detects Windows-mount changes
+    volumes:
+      - ./claude_chatbot:/app           # live source (named volumes below stay nested)
+    ports:
+      - "8000:8000"
+
+  pisales:
+    image: pisales-platform:dev         # separate tag so the prod :latest isn't clobbered
+    build:
+      target: deps                      # stage with the full Linux node_modules; no prod build
+    # FRONTEND_BUILD unset (default) -> `next dev` with HMR.
+    # FRONTEND_BUILD=1 -> run `next build` first, then serve the production bundle with
+    # `next start` (useful to catch build errors / test prod behaviour in the dev stack).
+    #   FRONTEND_BUILD=1 ./dev.ps1 up         (PowerShell)
+    #   FRONTEND_BUILD=1 ./dev.sh up          (bash)
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$FRONTEND_BUILD" ]; then
+          echo "[pisales] FRONTEND_BUILD set — building production bundle before serving…"
+          NODE_ENV=production npm run build && exec env NODE_ENV=production npm run start -- -H 0.0.0.0 -p 3000
+        else
+          exec npm run dev -- -H 0.0.0.0 -p 3000
+        fi
+    environment:
+      - NODE_ENV=development
+      - FRONTEND_BUILD=${FRONTEND_BUILD:-}             # set to 1 to build + serve prod instead of HMR
+      - BACKEND_URL=http://backend:8000              # server-side proxy target (in-network)
+      - NEXT_PUBLIC_BACKEND_URL=http://localhost:8000 # browser-side direct calls (e.g. designer)
+      - WATCHPACK_POLLING=true          # Next/webpack HMR over Windows bind mounts
+      - CHOKIDAR_USEPOLLING=true
+      - NEXT_TELEMETRY_DISABLED=1
+    volumes:
+      - ./PiSales:/app                  # live source (HMR)
+      - /app/node_modules               # keep the container's Linux node_modules (don't shadow with host)
+      - /app/.next                      # keep .next inside the container
+    ports:
+      - "3000:3000"
+    healthcheck:
+      disable: true                     # next dev cold-compiles on first request; skip strict HC

@@ -1,0 +1,94 @@
+# PiSales - AI-Powered Cloud Presales Platform
+
+## Product Summary
+PiSales is an AI-powered presales platform designed for cloud solution architects and sales engineers. It helps teams design cloud architectures, generate accurate pricing, and create winning proposals faster.
+
+## Core Product: Diana AI
+Diana is an AI assistant specialized in cloud architecture design. She helps users:
+- Design multi-cloud architectures (GCP, AWS, Azure, Alibaba Cloud)
+- Generate real-time cost estimates using official cloud pricing APIs
+- Create professional proposals and technical documentation
+- Simulate and validate architectures before deployment
+
+## Key Features
+
+### Multi-Cloud Architecture Design
+- Visual drag-and-drop architecture designer
+- 50+ cloud service components across major providers
+- Real-time connection validation
+- Export to PNG, SVG, PDF, or Infrastructure-as-Code (Terraform)
+
+### AI-Powered Requirements Gathering
+- Natural language conversation interface
+- Automatic extraction of technical requirements
+- Smart suggestions based on use case patterns
+- Context-aware architecture recommendations
+
+### Real-Time Pricing Calculator
+- Live pricing from GCP, AWS, Azure APIs
+- TCO (Total Cost of Ownership) analysis
+- Cost optimization recommendations
+- Multi-region pricing comparison
+
+### Proposal Generation
+- Professional document templates
+- Automated technical specifications
+- Custom branding support
+- Export to PDF, DOCX, or presentation formats
+
+## Supported Cloud Platforms
+1. Google Cloud Platform (GCP) - Full support
+2. Amazon Web Services (AWS) - Full support
+3. Microsoft Azure - Full support
+4. Alibaba Cloud - Partial support
+
+## Pricing Tiers
+
+### Free Tier
+- Price: $0/month
+- AI conversations: 10/month
+- Architecture designs: Unlimited
+- Export formats: PNG, SVG
+- Cloud platforms: All supported
+
+### Enterprise Tier
+- Price: Custom pricing
+- AI conversations: Unlimited
+- Full platform access
+- Team collaboration
+- SSO & RBAC
+- Priority support
+- Custom integrations
+
+## Use Cases
+1. Cloud Solution Architects designing customer solutions
+2. Presales Engineers preparing technical proposals
+3. Sales Teams needing quick cost estimates
+4. DevOps Teams planning infrastructure migrations
+5. Consultants advising on cloud strategy
+
+## Technical Specifications
+- Frontend: Next.js 15, React 19, TypeScript
+- Backend: Node.js, PostgreSQL
+- AI: GPT-4o with specialized cloud training
+- Deployment: Containerized (Docker/Kubernetes)
+- Security: SOC 2 Type II compliant, SSO/SAML support
+
+## API Access
+Enterprise customers can access:
+- Architecture generation API
+- Pricing calculation API
+- Proposal generation API
+- Webhook integrations
+
+## Contact
+- Website: https://pisales.cloud
+- Demo: https://cal.com/soulaimane-hgbko1/30min
+- Email: contact@pisales.cloud
+
+## Company
+PiSales is a B2B SaaS product focused on accelerating cloud presales workflows.
+
+---
+Last updated: 2025-01-07
+Version: 2.0
