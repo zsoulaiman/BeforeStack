@@ -1,0 +1,29 @@
+{
+  "name": "@presales/storage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Object storage abstraction (S3-compatible: MinIO locally, GCS in production via its S3 interoperability API).",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1111.0",
+    "@aws-sdk/s3-request-presigner": "^3.1111.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@presales/config": "workspace:*",
+    "@types/node": "^26.2.0",
+    "eslint": "^9.39.5",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

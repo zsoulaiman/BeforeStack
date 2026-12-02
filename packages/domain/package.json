@@ -1,0 +1,30 @@
+{
+  "name": "@presales/domain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Domain services: tenancy, RBAC authorization, audit, opportunities, requirements. Human and AI mutate the platform through these same commands.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@presales/db": "workspace:*",
+    "@presales/jobs": "workspace:*",
+    "@presales/schemas": "workspace:*",
+    "drizzle-orm": "^0.45.2"
+  },
+  "devDependencies": {
+    "@presales/config": "workspace:*",
+    "eslint": "^9.39.5",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

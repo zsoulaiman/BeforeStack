@@ -1,0 +1,6 @@
+
+> @presales/config@0.1.0 test /Users/user/Documents/presales platform/New Sales-system/packages/config
+> vitest run --passWithNoTests
+
+sh: vitest: command not found
+ ELIFECYCLE  Test failed. See above for more details.
