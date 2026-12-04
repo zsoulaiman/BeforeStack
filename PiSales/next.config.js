@@ -3,6 +3,13 @@
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone', // Required for Docker deployment
+  async redirects() {
+    return ['/platform', '/enterprise-platform'].map(workspace => ({
+      source: `${workspace}/meeting-notes`,
+      destination: `${workspace}/integrations/meeting-notes`,
+      permanent: false,
+    }));
+  },
   // Mark native / dynamic-import modules as external so Next.js does not try to
   // bundle them — they are still included in `.next/standalone/node_modules`
   // via outputFileTracing below, so the runtime image needs no extra copying.

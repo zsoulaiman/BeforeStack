@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useAuth } from "@/app/context/AuthContext";
+import MeetingNotesLink from "@/components/Integrations/MeetingNotesLink";
 import { 
   Plug, 
   Plus, 
@@ -174,6 +175,8 @@ export default function EnterpriseIntegrationsPage() {
         </p>
       </div>
 
+      <MeetingNotesLink href="/enterprise-platform/integrations/meeting-notes" />
+
       {/* Connected Integrations */}
       {connectedIntegrations.length > 0 && (
         <div className="mb-8">
@@ -324,7 +327,7 @@ export default function EnterpriseIntegrationsPage() {
           Need a Custom Integration?
         </h3>
         <p className="text-orange-800 text-sm mb-4">
-          Connect Diana to your proprietary platforms or custom APIs. Our flexible integration framework supports REST APIs, OAuth 2.0, and webhook connections.
+          Connect Casper to your proprietary platforms or custom APIs. Our flexible integration framework supports REST APIs, OAuth 2.0, and webhook connections.
         </p>
         <button 
           onClick={() => handleConnect('custom_agent')}

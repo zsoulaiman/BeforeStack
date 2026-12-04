@@ -346,7 +346,7 @@ export default function DianaCanvasWorkspace({
               ...cur,
               content:
                 (cur.content ? cur.content + "\n\n" : "") +
-                "⚠️ Something went wrong reaching Diana. Please try again.",
+                "⚠️ Something went wrong reaching Casper. Please try again.",
               isStreaming: false,
             };
           }
@@ -475,7 +475,7 @@ export default function DianaCanvasWorkspace({
                 : "border border-slate-200 text-slate-700 hover:bg-slate-50"
             }`}
           >
-            <MessageSquare className="h-4 w-4" /> Diana
+            <MessageSquare className="h-4 w-4" /> Casper
           </button>
         </div>
       </div>
@@ -497,10 +497,10 @@ export default function DianaCanvasWorkspace({
                 <Sparkles className="h-7 w-7 text-orange-500" />
               </div>
               <h3 className="text-lg font-semibold text-slate-800">
-                Design with Diana
+                Design with Casper
               </h3>
               <p className="max-w-sm text-sm text-slate-500">
-                Ask Diana to design a cloud architecture and it will appear here,
+                Ask Casper to design a cloud architecture and it will appear here,
                 laid out exactly like the presales canvas.
               </p>
             </div>
@@ -515,7 +515,7 @@ export default function DianaCanvasWorkspace({
                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-500">
                   <Sparkles className="h-3.5 w-3.5 text-white" />
                 </div>
-                <span className="text-sm font-semibold text-slate-800">Diana</span>
+                <span className="text-sm font-semibold text-slate-800">Casper</span>
               </div>
               <button
                 type="button"
@@ -530,7 +530,7 @@ export default function DianaCanvasWorkspace({
               {messages.length === 0 ? (
                 <div className="space-y-3">
                   <p className="text-sm text-slate-500">
-                    Ask Diana to refine or extend this architecture.
+                    Ask Casper to refine or extend this architecture.
                   </p>
                   <div className="flex flex-col gap-2">
                     {SUGGESTED_PROMPTS.map((p) => (
@@ -581,7 +581,7 @@ export default function DianaCanvasWorkspace({
                     }
                   }}
                   rows={1}
-                  placeholder="Ask Diana to design or change…"
+                  placeholder="Ask Casper to design or change…"
                   className="max-h-32 flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 outline-none transition-colors focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
                 />
                 {isStreaming ? (

@@ -1,38 +1,30 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import Brand from "@/components/Landing/BeforeStack/Brand";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth, AuthProvider } from "@/app/context/AuthContext";
-import { useDesignerArchitectures } from "@/hooks/useDesignerArchitectures";
 import { inter, poppins, spaceGrotesk } from "@/app/fonts";
 import "../globals.css";
 import { 
   LayoutDashboard, 
-  Bot, 
+  Sparkles,
   PenTool, 
   LogOut, 
   User,
   ChevronLeft,
   Menu,
   ChevronDown,
-  Plus,
-  FolderOpen,
   MessageSquare,
   FileText,
-  Map,
   Building2,
-  BookOpen,
   Users,
   Headphones,
   Shield,
   BarChart3,
-  Package,
   ClipboardList,
   Library,
-  HardDrive,
-  FilePlus,
-  Video,
   FileQuestion,
   Plug,
   Kanban
@@ -41,56 +33,35 @@ import {
 // Sidebar sections with grouped navigation items (mirrors /platform menu styling)
 const sidebarSections = [
   {
-    id: 'projects',
-    title: 'Projects',
+    id: 'overview',
+    title: 'Overview',
     icon: Building2,
     items: [
       { title: "Organizations", icon: Building2, path: "/enterprise-platform", requiresProject: false, exactMatch: true },
-      { title: "Dashboard", icon: LayoutDashboard, path: "/enterprise-platform/dashboard", requiresProject: true },
-      { title: "Workload", icon: Kanban, path: "/enterprise-platform/workload", requiresProject: false },
+      { title: "Project Dashboard", icon: LayoutDashboard, path: "/enterprise-platform/dashboard", requiresProject: true },
       { title: "Analytics", icon: BarChart3, path: "/enterprise-platform/analytics", requiresProject: false },
-      { title: "Team Management", icon: Users, path: "/enterprise-platform/team", requiresProject: false },
     ],
   },
   {
-    id: 'analysis',
-    title: 'Analysis & Design',
+    id: 'presales',
+    title: 'Presales',
     icon: PenTool,
     items: [
-      { title: "Design Architecture", icon: PenTool, path: "/enterprise-platform/design-architecture", requiresProject: true },
-      { title: "Presales Cycle", icon: FileText, path: "/enterprise-platform/presales-cycle", requiresProject: true },
-      { title: "Project Mapping", icon: Map, path: "/enterprise-platform/project-mapping", requiresProject: true, requiresServiceAccount: true },
-      { title: "Project Q&A", icon: MessageSquare, path: "/enterprise-platform/qa", requiresProject: true },
-      { title: "Diana AI", icon: Bot, path: "/enterprise-platform/presales-bot", requiresProject: true },
-      { title: "Meeting Notes", icon: Video, path: "/enterprise-platform/meeting-notes", requiresProject: true },
-    ],
-  },
-  {
-    id: 'tools',
-    title: 'Tools & Documents',
-    icon: FileText,
-    items: [
-      { title: "Documentation", icon: BookOpen, path: "/enterprise-platform/documentation", requiresProject: true },
-      { title: "Proposal Preparation", icon: ClipboardList, path: "/enterprise-platform/rfp", requiresProject: false },
+      { title: "Intelligent Studio", icon: Sparkles, path: "/enterprise-platform/intelligent-studio", requiresProject: true },
+      { title: "Deal Pipeline", icon: FileText, path: "/enterprise-platform/presales-cycle", requiresProject: true },
       { title: "RFP Analysis", icon: FileQuestion, path: "/enterprise-platform/rfp-analysis", requiresProject: false },
-      { title: "Document Creator", icon: FilePlus, path: "/enterprise-platform/document-creator", requiresProject: false },
+      { title: "Project Q&A", icon: MessageSquare, path: "/enterprise-platform/qa", requiresProject: true },
+      { title: "Proposals", icon: ClipboardList, path: "/enterprise-platform/rfp", requiresProject: false },
     ],
   },
   {
-    id: 'resources',
-    title: 'Resources',
-    icon: Library,
-    items: [
-      { title: "SKUs", icon: Package, path: "/enterprise-platform/skus", requiresProject: false },
-      { title: "Knowledge Bank", icon: Library, path: "/enterprise-platform/knowledge-bank", requiresProject: false },
-      { title: "Storage", icon: HardDrive, path: "/enterprise-platform/storage", requiresProject: true },
-    ],
-  },
-  {
-    id: 'system',
-    title: 'System',
+    id: 'workspace',
+    title: 'Workspace',
     icon: Shield,
     items: [
+      { title: "Knowledge Base", icon: Library, path: "/enterprise-platform/knowledge-bank", requiresProject: false },
+      { title: "Workload", icon: Kanban, path: "/enterprise-platform/workload", requiresProject: false },
+      { title: "Team Management", icon: Users, path: "/enterprise-platform/team", requiresProject: false },
       { title: "Integrations", icon: Plug, path: "/enterprise-platform/integrations", requiresProject: false },
       { title: "Support", icon: Headphones, path: "/enterprise-platform/support", requiresProject: false },
     ],
@@ -114,7 +85,7 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
     'rfp-preparation': '/enterprise-platform/rfp',
     'rfp-analysis': '/enterprise-platform/rfp-analysis',
     'document-creator': '/enterprise-platform/document-creator',
-    'meeting-notes': '/enterprise-platform/meeting-notes',
+    'meeting-notes': '/enterprise-platform/integrations/meeting-notes',
     'skus': '/enterprise-platform/skus',
     'knowledge-bank': '/enterprise-platform/knowledge-bank',
     'storage': '/enterprise-platform/storage',
@@ -129,20 +100,8 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
-  const [archDropdownOpen, setArchDropdownOpen] = useState(false);
-  const [presalesDropdownOpen, setPresalesDropdownOpen] = useState(false);
-  const [savedChats, setSavedChats] = useState<any[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [hasServiceAccount, setHasServiceAccount] = useState(false);
-  const archDropdownRef = useRef<HTMLDivElement>(null);
-  const presalesDropdownRef = useRef<HTMLDivElement>(null);
-  
-  // Fetch saved architectures - MUST be before conditional returns (scoped by project)
-  const { architectures, fetchArchitectures } = useDesignerArchitectures(
-    user?.email || null,
-    selectedProjectId,
-    'enterprise_platform'
-  );
   
   // Auth guard - redirect to login if not authenticated (but only after loading completes)
   useEffect(() => {
@@ -166,7 +125,6 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
 
       // No project-required redirect — all pages accessible without selecting a project
       if (!projectId) {
-        setSavedChats([]);
         setHasServiceAccount(false);
       }
       
@@ -195,59 +153,6 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
     };
   }, [pathname, user?.email, isOwner, router, hasAccessToPath]);
   
-  // Fetch saved chats for presales bot - filtered by project and platform
-  const fetchSavedChats = async () => {
-    if (!user?.email || !selectedProjectId) {
-      setSavedChats([]);
-      return;
-    }
-    try {
-      const res = await fetch(`/api/chat/sessions?project_id=${selectedProjectId}&platform=enterprise_platform`);
-      if (res.ok) {
-        const data = await res.json();
-        setSavedChats(data.slice(0, 5));
-      }
-    } catch (err) {
-      console.error('Failed to fetch chats:', err);
-    }
-  };
-  
-  useEffect(() => {
-    if (user?.email) {
-      fetchArchitectures();
-      fetchSavedChats();
-    }
-  }, [user?.email, selectedProjectId, fetchArchitectures]);
-  
-  useEffect(() => {
-    const handleChatCreated = () => {
-      fetchSavedChats();
-    };
-    window.addEventListener('presales-chat-created', handleChatCreated);
-    return () => window.removeEventListener('presales-chat-created', handleChatCreated);
-  }, [user?.email, selectedProjectId]);
-
-  useEffect(() => {
-    const handleArchitecturesUpdated = () => {
-      fetchArchitectures();
-    };
-    window.addEventListener('architectures-updated', handleArchitecturesUpdated);
-    return () => window.removeEventListener('architectures-updated', handleArchitecturesUpdated);
-  }, [fetchArchitectures]);
-  
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (archDropdownRef.current && !archDropdownRef.current.contains(event.target as Node)) {
-        setArchDropdownOpen(false);
-      }
-      if (presalesDropdownRef.current && !presalesDropdownRef.current.contains(event.target as Node)) {
-        setPresalesDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-  
   // Show loading spinner while checking auth
   if (isLoading || !isAuthenticated) {
     return (
@@ -258,7 +163,7 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
   }
   
   // Hide sidebar for designer page - it has its own full-screen layout
-  const isDesignerPage = pathname?.startsWith('/enterprise-platform/design-architecture/designer');
+  const isDesignerPage = pathname?.startsWith('/enterprise-platform/design-architecture/designer') || pathname === '/enterprise-platform/intelligent-studio';
   const isOrgSelectionPage = pathname === '/enterprise-platform' || pathname?.startsWith('/enterprise-platform/org/');
   
   if (isDesignerPage) {
@@ -297,25 +202,14 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
         onMouseLeave={() => setSidebarHovered(false)}
       >
         {/* Logo */}
-        <div className="p-4 border-b border-amber-900/20 flex items-center justify-between">
-          <Link href="/enterprise-platform" className="flex items-center gap-3">
-            <Image
-              src="/pisales.svg"
-              alt="PiSales"
-              width={40}
-              height={40}
-              className="h-10 w-auto"
-            />
-            {!sidebarCollapsed && (
-              <div>
-                <span className="font-poppins font-bold text-lg text-amber-900">PiSales</span>
-                <span className="block text-xs text-amber-700">Enterprise Platform</span>
-              </div>
-            )}
+        <div className={`border-b border-amber-900/20 flex items-center ${isSidebarExpanded ? "justify-between p-4" : "justify-center py-4"}`}>
+          <Link href="/enterprise-platform" className="flex items-center">
+            <Brand mark={!isSidebarExpanded} />
           </Link>
           <button
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="p-1 hover:bg-white/10 rounded-lg transition-colors"
+            className={`p-1 hover:bg-white/10 rounded-lg transition-colors ${isSidebarExpanded ? "" : "sr-only focus:not-sr-only"}`}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {sidebarCollapsed ? <Menu className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
           </button>
@@ -357,8 +251,6 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
                       const isActive = (item as any).exactMatch
                         ? pathname === item.path
                         : (pathname === item.path || pathname?.startsWith(item.path + '/') || pathname?.startsWith(item.path + '?'));
-                      const isDesignArch = item.path === "/enterprise-platform/design-architecture";
-                      const isPresalesBot = item.path === "/enterprise-platform/presales-bot";
                       const requiresSA = (item as any).requiresServiceAccount;
 
                       // Check if user has access to this feature (purchased or free)
@@ -393,120 +285,11 @@ function EnterpriseLayoutContent({ children }: { children: React.ReactNode }) {
                           </div>
                         );
                       }
-
-                      // Diana AI with dropdown
-                      if (isPresalesBot && isSidebarExpanded && selectedProjectId) {
-                        return (
-                          <div key={item.path} className="relative" ref={presalesDropdownRef}>
-                            <button
-                              onClick={() => setPresalesDropdownOpen(!presalesDropdownOpen)}
-                              className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg transition-all duration-200 ${
-                                isActive ? "bg-amber-100 text-stone-900 font-medium" : "text-stone-300 hover:bg-amber-900/20 hover:text-amber-100"
-                              }`}
-                            >
-                              <div className="flex items-center gap-3">
-                                <item.icon className={`w-5 h-5 flex-shrink-0 ${isActive ? "text-amber-700" : ""}`} />
-                                <span className="text-sm">{item.title}</span>
-                              </div>
-                              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${presalesDropdownOpen ? 'rotate-180' : ''}`} />
-                            </button>
-
-                            {presalesDropdownOpen && (
-                              <div className="mt-1 bg-stone-800 rounded-lg overflow-hidden shadow-lg">
-                                <button
-                                  onClick={() => {
-                                    setPresalesDropdownOpen(false);
-                                    router.push('/enterprise-platform/presales-bot?new=true');
-                                  }}
-                                  className="w-full flex items-center gap-3 px-3 py-2.5 text-stone-300 hover:bg-amber-900/20 hover:text-amber-100 transition-colors"
-                                >
-                                  <Plus className="w-4 h-4 text-amber-500" />
-                                  <span className="text-sm">New Chat</span>
-                                </button>
-                                {savedChats.length > 0 && <div className="border-t border-white/10 my-1" />}
-                                <div className="max-h-40 overflow-y-auto">
-                                  {savedChats.map((chat: any) => (
-                                    <button
-                                      key={chat.session_id}
-                                      onClick={() => {
-                                        setPresalesDropdownOpen(false);
-                                        router.push(`/enterprise-platform/presales-bot?session=${chat.session_id}`);
-                                      }}
-                                      className="w-full flex items-center gap-3 px-3 py-2 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-                                    >
-                                      <MessageSquare className="w-4 h-4 text-slate-400 flex-shrink-0" />
-                                      <span className="text-sm truncate">{chat.title || 'Untitled Chat'}</span>
-                                    </button>
-                                  ))}
-                                  {savedChats.length === 0 && (
-                                    <div className="px-3 py-2 text-xs text-slate-500">No saved chats</div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      // Design Architecture with dropdown
-                      if (isDesignArch && isSidebarExpanded && selectedProjectId) {
-                        return (
-                          <div key={item.path} className="relative" ref={archDropdownRef}>
-                            <button
-                              onClick={() => setArchDropdownOpen(!archDropdownOpen)}
-                              className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg transition-all duration-200 ${
-                                isActive ? "bg-amber-100 text-stone-900 font-medium" : "text-stone-300 hover:bg-amber-900/20 hover:text-amber-100"
-                              }`}
-                            >
-                              <div className="flex items-center gap-3">
-                                <item.icon className={`w-5 h-5 flex-shrink-0 ${isActive ? "text-amber-700" : ""}`} />
-                                <span className="text-sm">{item.title}</span>
-                              </div>
-                              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${archDropdownOpen ? 'rotate-180' : ''}`} />
-                            </button>
-
-                            {archDropdownOpen && (
-                              <div className="mt-1 bg-stone-800 rounded-lg overflow-hidden shadow-lg">
-                                <button
-                                  onClick={() => {
-                                    setArchDropdownOpen(false);
-                                    router.push("/enterprise-platform/design-architecture/designer?new=1");
-                                  }}
-                                  className="w-full flex items-center gap-3 px-3 py-2.5 text-stone-300 hover:bg-amber-900/20 hover:text-amber-100 transition-colors"
-                                >
-                                  <Plus className="w-4 h-4 text-amber-500" />
-                                  <span className="text-sm">Create New</span>
-                                </button>
-                                {architectures.length > 0 && <div className="border-t border-white/10 my-1" />}
-                                <div className="max-h-40 overflow-y-auto">
-                                  {architectures.slice(0, 5).map((arch: any) => (
-                                    <button
-                                      key={arch.id}
-                                      onClick={() => {
-                                        setArchDropdownOpen(false);
-                                        router.push(`/enterprise-platform/design-architecture/designer?load=${arch.id}`);
-                                      }}
-                                      className="w-full flex items-center gap-3 px-3 py-2 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-                                    >
-                                      <FolderOpen className="w-4 h-4 text-slate-400 flex-shrink-0" />
-                                      <span className="text-sm truncate">{arch.name}</span>
-                                    </button>
-                                  ))}
-                                  {architectures.length === 0 && (
-                                    <div className="px-3 py-2 text-xs text-slate-500">No saved architectures</div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
                       // Regular nav item
                       return (
                         <Link
                           key={item.path}
-                          href={isDesignArch ? '/enterprise-platform/design-architecture/designer' : item.path}
+                          href={item.path}
                           className={`flex items-center ${!isSidebarExpanded ? 'justify-center w-10 h-10' : 'gap-3 px-3'} py-2 rounded-lg transition-all duration-200 ${
                             isActive ? "bg-amber-100 text-stone-900 font-medium" : "text-stone-300 hover:bg-amber-900/20 hover:text-amber-100"
                           }`}

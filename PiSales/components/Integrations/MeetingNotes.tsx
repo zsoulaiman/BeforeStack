@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "@/app/context/AuthContext";
-import { 
-  Video, 
-  Mic, 
+import {
+  Video,
+  Mic,
   MicOff,
   Play,
   Pause,
@@ -46,7 +46,7 @@ interface MeetingNote {
 
 type ViewMode = 'list' | 'detail' | 'new-meeting';
 
-export default function MeetingNotesPage() {
+export default function MeetingNotes({ integrationsHref }: { integrationsHref: string }) {
   const { user } = useAuth();
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [meetings, setMeetings] = useState<MeetingNote[]>([]);
@@ -75,7 +75,7 @@ export default function MeetingNotesPage() {
   useEffect(() => {
     loadMeetings();
   }, [loadMeetings]);
-  
+
   // Recording state
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -84,7 +84,7 @@ export default function MeetingNotesPage() {
   const [meetingLink, setMeetingLink] = useState('');
   const [liveTranscript, setLiveTranscript] = useState('');
   const [copied, setCopied] = useState(false);
-  
+
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Recording timer
@@ -116,12 +116,12 @@ export default function MeetingNotesPage() {
         "That's a great point...",
         "We'll follow up on that..."
       ];
-      
+
       const interval = setInterval(() => {
         const randomPhrase = phrases[Math.floor(Math.random() * phrases.length)];
         setLiveTranscript(prev => prev + (prev ? '\n' : '') + `[${formatTime(recordingTime)}] ${randomPhrase}`);
       }, 5000);
-      
+
       return () => clearInterval(interval);
     }
     return undefined;
@@ -152,9 +152,9 @@ export default function MeetingNotesPage() {
   const handleStopRecording = async () => {
     setIsRecording(false);
     setIsPaused(false);
-    
-    const transcript = liveTranscript || 'Meeting transcript will appear here after Diana AI processes the recording.';
-    const summary = 'Diana AI is analyzing the meeting content to generate a summary...';
+
+    const transcript = liveTranscript || 'Meeting transcript will appear here after Casper AI processes the recording.';
+    const summary = 'Casper AI is analyzing the meeting content to generate a summary...';
     const actionItems = ['Review meeting notes', 'Follow up with participants'];
     const keyPoints = ['Meeting recorded successfully', 'Transcript processing complete'];
 
@@ -200,7 +200,7 @@ export default function MeetingNotesPage() {
       };
       setMeetings(prev => [newMeeting, ...prev]);
     }
-    
+
     setViewMode('list');
     setMeetingTitle('');
     setMeetingLink('');
@@ -244,6 +244,9 @@ export default function MeetingNotesPage() {
   if (viewMode === 'list') {
     return (
       <div className="max-w-6xl mx-auto">
+        <a href={integrationsHref} className="mb-4 inline-block text-sm font-medium text-violet-700 hover:underline">
+          Back to Integrations
+        </a>
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
@@ -253,7 +256,7 @@ export default function MeetingNotesPage() {
               </div>
               Meeting Notes
             </h1>
-            <p className="text-slate-500 mt-1">Diana AI transcribes and documents your meetings</p>
+            <p className="text-slate-500 mt-1">Casper AI transcribes and documents your meetings</p>
           </div>
           <button
             onClick={() => setViewMode('new-meeting')}
@@ -271,9 +274,9 @@ export default function MeetingNotesPage() {
               <Bot className="w-6 h-6 text-violet-600" />
             </div>
             <div>
-              <h3 className="font-semibold text-violet-900 mb-1">Diana AI Meeting Assistant</h3>
+              <h3 className="font-semibold text-violet-900 mb-1">Casper AI Meeting Assistant</h3>
               <p className="text-violet-700 text-sm">
-                Diana can join your meetings to capture speech, transcribe conversations with high accuracy, 
+                Casper can join your meetings to capture speech, transcribe conversations with high accuracy,
                 and generate summaries with action items. Start a new meeting to begin recording.
               </p>
             </div>
@@ -422,7 +425,7 @@ export default function MeetingNotesPage() {
                     <div className="text-sm text-violet-700">
                       <p className="font-medium mb-1">How it works:</p>
                       <ul className="space-y-1">
-                        <li>• Diana AI will listen and transcribe the meeting in real-time</li>
+                        <li>• Casper AI will listen and transcribe the meeting in real-time</li>
                         <li>• After the meeting, get AI-generated summaries and action items</li>
                         <li>• All transcripts are searchable and exportable</li>
                       </ul>
@@ -490,7 +493,7 @@ export default function MeetingNotesPage() {
                     {liveTranscript ? (
                       <pre className="text-sm text-slate-700 whitespace-pre-wrap font-sans">{liveTranscript}</pre>
                     ) : (
-                      <p className="text-sm text-slate-400 italic">Transcript will appear here as Diana listens...</p>
+                      <p className="text-sm text-slate-400 italic">Transcript will appear here as Casper listens...</p>
                     )}
                   </div>
                 </div>

@@ -50,6 +50,9 @@ interface Recommendation {
   connections_to_remove?: { from: string; to: string }[];
 }
 
+import Link from 'next/link';
+import { studioButton, studioPrimaryButton, type StudioComponent, type StudioProject } from "@/components/Studio/IntelligentStudio";
+
 interface DianaDesignerChatProps {
   currentArchitecture: {
     shapes: any[];
@@ -61,6 +64,15 @@ interface DianaDesignerChatProps {
   onAnalyzeComplete?: () => void;
   isOpen: boolean;
   onClose: () => void;
+  studio?: {
+    project: StudioProject;
+    email: string | null;
+    selected: StudioComponent | undefined;
+    prompt: { text: string | undefined } | null;
+    review: number;
+    historyHref: string;
+    onShowPreview: () => void;
+  } | undefined;
 }
 
 // Pure, deterministic "remove/delete service" detection.
@@ -124,7 +136,8 @@ export default function DianaDesignerChat({
   analyzeRequest,
   onAnalyzeComplete,
   isOpen,
-  onClose
+  onClose,
+  studio,
 }: DianaDesignerChatProps) {
   const pathname = usePathname();
 
@@ -134,13 +147,19 @@ export default function DianaDesignerChat({
   const [chatMessages, setChatMessages] = useState<Message[]>([
     {
       role: 'assistant',
-      content: "Hello! I'm Diana, how can I help?",
+      content: studio
+        ? "Tell me what you want to build or ask about the architecture on your canvas."
+        : "Hello! I'm Casper, how can I help?",
       timestamp: new Date()
     }
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const studioProjectContext = studio ? {
+    project: studio.project,
+    selected_component: studio.selected,
+  } : undefined;
 
   const [agentRunId, setAgentRunId] = useState<string | null>(null);
   const [, setAgentTraceSteps] = useState<Array<{ id: string; title: string; status: string }>>([]);
@@ -249,13 +268,15 @@ export default function DianaDesignerChat({
 
   // Auto scroll to bottom
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages]);
+    messagesEndRef.current?.scrollIntoView({ behavior: studio ? 'instant' : 'smooth', block: 'nearest' });
+  }, [chatMessages, agentAwaitingApproval, studio !== undefined]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   // Focus input when opened, reset mode when closed
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 100);
+      if (!studio) setTimeout(() => inputRef.current?.focus(), 100);
     } else {
       // If a draft preview is visible but not committed, rollback on close
       if (draftPreviewActiveRef.current && !hasChanges && draftBaselineRef.current) {
@@ -559,10 +580,11 @@ export default function DianaDesignerChat({
     console.log('[Diana] rollbackDraftPreview called, baseline exists:', !!draftBaselineRef.current);
 
     // Use committedBaseline as fallback if draftBaseline is null
-    const baseline = draftBaselineRef.current || committedBaselineRef.current;
+    const baseline = studio ? null : draftBaselineRef.current || committedBaselineRef.current;
 
     if (!baseline) {
-      console.warn('[Diana] No baseline to rollback to');
+      draftBaselineRef.current = null;
+      committedBaselineRef.current = null;
       // Still clear state even if no baseline
       draftPreviewActiveRef.current = false;
       setAgentDraftAfter(null);
@@ -675,41 +697,35 @@ export default function DianaDesignerChat({
     );
   };
 
-  const sendControl = async (action: 'approve' | 'reject' | 'cancel') => {
-    console.log('[Diana] sendControl called:', { action, sessionId, agentRunId, draftActive: draftPreviewActiveRef.current });
+  const applyApprovedDraft = () => {
+    if (!agentDraftAfter || appliedDraftLocallyRef.current) return;
+    const layouted = layoutDianaDraft(
+      JSON.parse(JSON.stringify(agentDraftAfter.shapes)),
+      JSON.parse(JSON.stringify(agentDraftAfter.connections)),
+    );
+    const applied = stripRemoved(layouted.shapes, layouted.connections);
+    onArchitectureUpdate(applied.shapes, applied.connections);
+    appliedDraftLocallyRef.current = true;
+    draftBaselineRef.current = null;
+    draftPreviewActiveRef.current = false;
+    setAgentDraftAfter(null);
+    setAgentAwaitingApproval(false);
+    setHasChanges(true);
+    onPreviewUpdate?.(null, null);
+    pushAssistantNotice('Changes applied to your canvas.');
+  };
 
-    // Always handle reject/cancel locally first - don't wait for backend
+  const sendControl = async (action: 'approve' | 'reject' | 'cancel') => {
     if (action === 'reject' || action === 'cancel') {
       ignoreDraftEventsRef.current = true;
       abortRef.current?.abort();
-      onPreviewUpdate?.(null, null);
-      // Always attempt rollback - the function handles missing baseline gracefully
       rollbackDraftPreview(action === 'reject' ? 'Draft rejected. No changes applied.' : 'Draft canceled. No changes applied.');
       setAgentAwaitingApproval(false);
       setIsLoading(false);
     }
 
     if (!sessionId || !agentRunId) {
-      console.warn('[Diana] sendControl: missing sessionId or agentRunId, handling locally only');
-      if (action === 'approve') {
-        // Approve: keep the current preview as the new state
-        draftPreviewActiveRef.current = false;
-        draftBaselineRef.current = null;
-        setAgentAwaitingApproval(false);
-        setHasChanges(true);
-        if (agentDraftAfter?.shapes && agentDraftAfter?.connections) {
-          const layouted = layoutDianaDraft(
-            JSON.parse(JSON.stringify(agentDraftAfter.shapes)),
-            JSON.parse(JSON.stringify(agentDraftAfter.connections))
-          );
-          const applied = stripRemoved(layouted.shapes, layouted.connections);
-          onArchitectureUpdate(applied.shapes, applied.connections);
-          appliedDraftLocallyRef.current = true;
-        }
-        onPreviewUpdate?.(null, null);
-        pushAssistantNotice('Changes applied successfully.');
-        setIsLoading(false);
-      }
+      if (action === 'approve') applyApprovedDraft();
       return;
     }
 
@@ -718,42 +734,13 @@ export default function DianaDesignerChat({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         credentials: 'include',
-        body: JSON.stringify({
-          session_id: sessionId,
-          run_id: agentRunId,
-          action,
-          payload: {},
-        }),
+        body: JSON.stringify({ session_id: sessionId, run_id: agentRunId, action, payload: {} }),
       });
-      console.log('[Diana] sendControl response:', response.status);
-
-      // Handle approve action locally as well (backend might not send back event)
-      if (action === 'approve') {
-        draftPreviewActiveRef.current = false;
-        draftBaselineRef.current = null;
-        setAgentAwaitingApproval(false);
-        setHasChanges(true);
-        if (agentDraftAfter?.shapes && agentDraftAfter?.connections) {
-          const layouted = layoutDianaDraft(
-            JSON.parse(JSON.stringify(agentDraftAfter.shapes)),
-            JSON.parse(JSON.stringify(agentDraftAfter.connections))
-          );
-          const applied = stripRemoved(layouted.shapes, layouted.connections);
-          onArchitectureUpdate(applied.shapes, applied.connections);
-          appliedDraftLocallyRef.current = true;
-        }
-        onPreviewUpdate?.(null, null);
-        pushAssistantNotice('Changes applied successfully.');
-        setIsLoading(false);
-      } else {
-        setAgentAwaitingApproval(false);
-        setIsLoading(false);
-      }
-    } catch (e) {
-      console.error('Failed to send control action:', e);
-      // Still update local state on error
-      setAgentAwaitingApproval(false);
-      setIsLoading(false);
+      if (!response.ok) throw new Error(`Control request failed: ${response.status}`);
+      if (action === 'approve') applyApprovedDraft();
+    } catch (error) {
+      console.error('Failed to send control action:', error);
+      if (action === 'approve') pushAssistantNotice('Could not apply the proposed change. Try again.');
     }
   };
 
@@ -865,11 +852,13 @@ export default function DianaDesignerChat({
         body: JSON.stringify({
           message,
           session_id: sessionId,
-          user_email: 'designer@mistio.io',
+          user_email: studio ? studio.email : 'designer@mistio.io',
+          current_context: studioProjectContext,
           conversation_history: history,
           current_architecture: buildArchitectureContext(),
         }),
       });
+      if (studio && res.status === 503) throw new Error('Casper is unavailable in this environment.');
       if (!res.ok || !res.body) throw new Error(`Chat failed: ${res.status}`);
 
       const reader = res.body.getReader();
@@ -902,11 +891,12 @@ export default function DianaDesignerChat({
           } catch { /* ignore malformed frame */ }
         }
       }
-      const clean = stripActionTags(finalText || acc).trim() || 'Got it.';
-      updateLastAssistantMessage(clean, false);
+      const clean = stripActionTags(finalText || acc).trim();
+      if (studio && !clean) throw new Error('Casper returned no response.');
+      updateLastAssistantMessage(clean || 'Got it.', false);
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
-      updateLastAssistantMessage(`Sorry, I ran into an issue: ${err?.message || 'unknown error'}. Please try again.`, false);
+      updateLastAssistantMessage(studio ? (err?.message || 'Casper could not respond. Try again.') : `Sorry, I ran into an issue: ${err?.message || 'unknown error'}. Please try again.`, false);
     } finally {
       setIsLoading(false);
     }
@@ -945,7 +935,10 @@ export default function DianaDesignerChat({
         body: JSON.stringify({
           message,
           session_id: sessionId,
-          user_email: 'designer@mistio.io',
+          user_email: studio ? studio.email : 'designer@mistio.io',
+          project_id: studio?.project.id,
+          provider: studio?.project.provider,
+          client_goals: studioProjectContext,
           platform,
           mode: selectedMode === 'validate' ? 'validate' : 'design',
           current_architecture: {
@@ -1025,7 +1018,7 @@ export default function DianaDesignerChat({
                   JSON.parse(JSON.stringify(after.shapes)),
                   JSON.parse(JSON.stringify(after.connections))
                 );
-                onPreviewUpdate?.(layouted.shapes, layouted.connections);
+                if (!studio) onPreviewUpdate?.(layouted.shapes, layouted.connections);
                 draftPreviewActiveRef.current = true;
               }
               continue;
@@ -1069,6 +1062,7 @@ export default function DianaDesignerChat({
                   const layouted = layoutDianaDraft(finalShapes, finalConnections);
                   const applied = stripRemoved(layouted.shapes, layouted.connections);
                   onArchitectureUpdate(applied.shapes, applied.connections);
+                  appliedDraftLocallyRef.current = true;
                   setHasChanges(true);
                 }
               }
@@ -1077,7 +1071,6 @@ export default function DianaDesignerChat({
               setAgentDraftAfter(null);
               draftBaselineRef.current = null;
               draftPreviewActiveRef.current = false;
-              appliedDraftLocallyRef.current = false;
               updateLastAssistantMessage('Applied the approved changes to your canvas.', false);
               setIsLoading(false);
               continue;
@@ -1347,18 +1340,18 @@ export default function DianaDesignerChat({
 
   const sendMessage = async (overrideText?: string) => {
     const text = (typeof overrideText === 'string' ? overrideText : inputValue).trim();
-    if (!text || isLoading) return;
+    if (!text || isLoading || (studio && agentAwaitingApproval)) return;
 
     const lowerInput = text.toLowerCase();
 
     // Quick validation detection in chat
     if (
-      lowerInput.includes('validate') ||
+      !studio && (lowerInput.includes('validate') ||
       lowerInput.includes('check my') ||
       lowerInput.includes('score') ||
       lowerInput.includes('how good') ||
       lowerInput.includes('analyze') ||
-      lowerInput.includes('review my')
+      lowerInput.includes('review my'))
     ) {
       // Suggest switching to Validate tab
       setChatMessages(prev => [...prev,
@@ -1396,14 +1389,14 @@ export default function DianaDesignerChat({
       // else untouched. This avoids the LLM regenerating / re-laying-out the
       // whole diagram.
       const removal = detectRemoveTargets(userMessage.content, currentArchitecture.shapes);
-      if (removal.ids.length > 0) {
+      if (!studio && removal.ids.length > 0) {
         applyDeterministicRemoval(removal.ids, removal.labels);
         return;
       }
 
       // Presales behavior: only design/modify intents propose architecture.
       // Greetings and questions get a real conversational answer.
-      if (detectDesignIntent(userMessage.content)) {
+      if (removal.ids.length > 0 || detectDesignIntent(userMessage.content)) {
         await startAgentRun(userMessage.content);
       } else {
         await startChatConversation(userMessage.content);
@@ -1432,6 +1425,22 @@ export default function DianaDesignerChat({
 
   // Mode selection for Diana
   const [selectedMode, setSelectedMode] = useState<'chat' | 'validate' | 'recommendations' | null>(null);
+  const studioPrompt = studio?.prompt;
+  const studioReview = studio?.review;
+  useEffect(() => {
+    if (!studioPrompt) return;
+    setSelectedMode('chat');
+    if (studioPrompt.text) setInputValue(studioPrompt.text);
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [studioPrompt]);
+
+  useEffect(() => {
+    if (!studioReview) return;
+    setSelectedMode('validate');
+    setValidateNotice(null);
+    setShowValidationForm(true);
+  }, [studioReview]);
 
   // Track validation history when score is updated (must be after selectedMode declaration)
   useEffect(() => {
@@ -1655,7 +1664,7 @@ export default function DianaDesignerChat({
 
     // Check for empty canvas - cannot validate nothing
     const cloudServices = currentArchitecture.shapes.filter(
-      (s: any) => s.type === 'cloud-icon' || s.cloudIcon
+      (s: any) => s.type === 'cloud-icon' || s.cloudIcon || s.data?.serviceKey
     );
     if (cloudServices.length === 0) {
       setValidateNotice('⚠️ Your canvas is empty. Please add some services to your architecture before validating.');
@@ -1767,6 +1776,18 @@ Provide a detailed assessment with:
     setShowRecommendations(false);
   };
 
+  const draftConflicted = Boolean(studio && agentAwaitingApproval && draftBaselineRef.current &&
+    JSON.stringify(draftBaselineRef.current) !== JSON.stringify(currentArchitecture));
+
+  const studioActions = [
+    { text: 'Estimate cost', action: () => setInputValue('What usage inputs and current prices do I need to estimate the cost of this architecture?') },
+    { text: 'Review scope', action: () => setInputValue('Review the project scope and list the requirements we still need to confirm.') },
+    { text: 'Explain service', action: () => setInputValue(studio?.selected
+      ? 'Explain what ' + studio.selected.name + ' does in this architecture.'
+      : 'Explain the role of each service on the canvas.') },
+    { text: 'Check design', action: () => handleModeSelect('validate') },
+  ];
+
   const quickActions = [
     {
       text: "Analyze my architecture",
@@ -1792,16 +1813,34 @@ Provide a detailed assessment with:
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={studio ? false : { opacity: 0, y: -10 }}
+            animate={studio ? false : { opacity: 1, y: 0 }}
             exit={{ x: -340, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="fixed top-16 bottom-4 left-4 z-40 flex w-80 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-xl"
+            className={studio
+              ? "flex h-full min-h-0 flex-col overflow-hidden bg-white"
+              : "fixed top-16 bottom-4 left-4 z-40 flex w-80 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-xl"}
           >
+            {studio ? (
+              <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[#e1e5eb] px-3 py-1.5">
+                <div>
+                  <h2 className="text-xs font-semibold"><span aria-hidden className="text-[#b74017]">✦</span> Casper</h2>
+                  <p className="hidden text-[11px] text-[#596375] lg:block">Project-aware assistant</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  {selectedMode === 'validate' ? (
+                    <button type="button" className={studioButton} onClick={() => handleModeSelect('chat')}>Back to chat</button>
+                  ) : (
+                    <Link href={studio.historyHref} className={studioButton} title="Open previous Casper conversations" target="_blank" rel="noopener">History</Link>
+                  )}
+                </div>
+              </div>
+            ) : (
+            <>
             {/* Header - Same style as Shapes/Cloud */}
             <div className="border-b border-slate-200 bg-gradient-to-r from-slate-600 to-slate-500 p-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">Diana AI</h3>
+                <h3 className="text-sm font-bold text-white">Casper AI</h3>
                 <div className="flex items-center gap-1">
                   {/* Knowledge Graph / World Model Panel Button */}
                   <button
@@ -1893,6 +1932,8 @@ Provide a detailed assessment with:
             </button>
           </div>
 
+            </>
+            )}
             {/* ========== VALIDATE TAB CONTENT ========== */}
         {/* Validation is ONLY for scoring and analysis - NO canvas modifications */}
         {selectedMode === 'validate' && (
@@ -2512,27 +2553,28 @@ Provide a detailed assessment with:
       {/* ========== CHAT TAB CONTENT ========== */}
       {/* Chat: General questions, designing, clarifications */}
       {(selectedMode === 'chat' || selectedMode === null) && (
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50 no-scrollbar">
+        <div role={studio ? 'log' : undefined} aria-label={studio ? 'Conversation messages' : undefined} className={studio ? "min-h-0 flex-1 overflow-y-auto px-3 py-4" : "flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50 no-scrollbar"}>
+          <div className={studio ? "mx-auto max-w-[46rem] space-y-4" : "space-y-3"}>
           {chatMessages.map((message, index) => (
             <motion.div
               key={index}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.05 }}
+              initial={studio ? false : { opacity: 0, y: 10 }}
+              animate={studio ? false : { opacity: 1, y: 0 }}
+              transition={{ delay: studio ? 0 : index * 0.05 }}
               className={`flex gap-3 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
-              {message.role === 'assistant' && (
+              {!studio && message.role === 'assistant' && (
                 <div className="w-7 h-7 rounded-full overflow-hidden flex-shrink-0">
-                  <Image src="/Diana.png" alt="Diana" width={28} height={28} className="w-full h-full object-cover" />
+                  <Image src="/Diana.png" alt="Casper" width={28} height={28} className="w-full h-full object-cover" />
                 </div>
               )}
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${message.role === 'user' 
-                ? 'bg-slate-800 text-white'
-                : 'bg-white text-slate-700 shadow-sm'
-              }`}>
+              <div className={studio
+                ? (message.role === 'user' ? 'max-w-[94%] rounded-t-lg rounded-bl-lg bg-[#eef0f3] px-3 py-2 text-[#252b34]' : 'w-full text-[#252b34]')
+                : `max-w-[80%] rounded-2xl px-3 py-2 ${message.role === 'user' ? 'bg-slate-800 text-white' : 'bg-white text-slate-700 shadow-sm'}`}>
+              {studio && message.role === 'assistant' && <p className="mb-1.5 text-[10px] font-semibold tracking-wider text-[#a43610] uppercase">Casper</p>}
               {message.isStreaming ? (
                 message.content ? (
-                  <div className="whitespace-pre-wrap text-sm">{message.content}</div>
+                  <div className={studio ? "whitespace-pre-wrap break-words text-[13px] leading-relaxed" : "whitespace-pre-wrap text-sm"}>{message.content}</div>
                 ) : (
                   <div className="flex items-center gap-2">
                     <div className="flex gap-1">
@@ -2543,15 +2585,31 @@ Provide a detailed assessment with:
                   </div>
                 )
               ) : (
-                <div className="whitespace-pre-wrap text-sm">{message.content}</div>
+                <div className={studio ? "whitespace-pre-wrap break-words text-[13px] leading-relaxed" : "whitespace-pre-wrap text-sm"}>{message.content}</div>
               )}
             </div>
                 </motion.div>
       ))}
-      <div ref={messagesEndRef} />
-
       {/* Draft Preview - for Chat mode when Diana proposes changes */}
-      {agentAwaitingApproval && agentDraftAfter && (
+      {agentAwaitingApproval && agentDraftAfter && (studio ? (
+        <div className="rounded-lg border border-[#efb8a4] bg-[#fdf7f3] p-3 text-xs">
+          <h3 className="font-semibold">Proposed architecture change</h3>
+          <p className="my-1.5 text-[#596375]">{agentDraftAfter.shapes.length} components · {agentDraftAfter.connections.length} connections in the proposed design</p>
+          {draftConflicted && <p className="mt-2 text-[#9c3210]">The canvas changed. Reject this proposal and ask Casper for a new one.</p>}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" className={studioButton} disabled={draftConflicted} onClick={() => {
+              const draft = layoutDianaDraft(
+                JSON.parse(JSON.stringify(agentDraftAfter.shapes)),
+                JSON.parse(JSON.stringify(agentDraftAfter.connections)),
+              );
+              onPreviewUpdate?.(draft.shapes, draft.connections);
+              studio.onShowPreview();
+            }}>Preview on canvas</button>
+            <button type="button" className={studioPrimaryButton} disabled={draftConflicted} onClick={() => void sendControl('approve')}>Apply change</button>
+            <button type="button" className={studioButton} onClick={() => void sendControl('reject')}>Reject</button>
+          </div>
+        </div>
+      ) : (
         <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-2">
           <div className="text-xs font-medium text-amber-800">Draft preview ready</div>
           <div className="mt-1 text-[11px] text-amber-700">
@@ -2582,12 +2640,14 @@ Provide a detailed assessment with:
             </button>
           </div>
         </div>
-      )}
+      ))}
+          <div ref={messagesEndRef} />
+          </div>
         </div>
       )}
 
       {/* Quick Actions - Show for chat mode when only initial message */}
-      {(selectedMode === 'chat' || selectedMode === null) && chatMessages.length === 1 && (
+      {!studio && (selectedMode === 'chat' || selectedMode === null) && chatMessages.length === 1 && (
         <div className="px-4 py-3 bg-white">
           <div className="space-y-1">
             {quickActions.map((action, index) => (
@@ -2605,8 +2665,16 @@ Provide a detailed assessment with:
 
       {/* Input - Only show for Chat mode */}
       {(selectedMode === 'chat' || selectedMode === null) && (
-        <div className="p-3 bg-white border-t border-slate-100">
-          <div className="flex gap-2 items-end">
+        <div className={studio ? "mx-auto w-full max-w-[46rem] shrink-0 border-t border-[#e1e5eb] bg-white p-2.5" : "p-3 bg-white border-t border-slate-100"}>
+          {studio && <div className="mb-2 hidden flex-wrap gap-1 sm:flex">
+            {studioActions.map((action) => (
+              <button type="button" key={action.text} onClick={() => {
+                action.action();
+                if (action.text !== 'Check design') inputRef.current?.focus();
+              }} className={studioButton + ' min-h-6 px-2 py-0.5 text-[10px]'}>{action.text}</button>
+            ))}
+          </div>}
+          <div className={studio ? "flex items-end gap-2 rounded-lg border border-[#dce0e6] p-1.5" : "flex gap-2 items-end"}>
             <textarea
               ref={inputRef as any}
               value={inputValue}
@@ -2619,21 +2687,24 @@ Provide a detailed assessment with:
                   }
                 }
               }}
-              placeholder="Ask Diana..."
-              className="flex-1 bg-slate-100 rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 resize-none"
-              disabled={isLoading}
-              rows={1}
+              aria-label="Message Casper"
+              placeholder={studio ? "Ask a question or request an architecture change…" : "Ask Casper..."}
+              className={studio ? "min-w-0 flex-1 resize-none rounded-md bg-white px-1.5 py-1.5 text-xs leading-relaxed focus:outline-none" : "flex-1 bg-slate-100 rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-300 resize-none"}
+              disabled={isLoading || Boolean(studio && agentAwaitingApproval)}
+              rows={studio ? 2 : 1}
             />
             <button
               onClick={() => sendMessage()}
-              disabled={!inputValue.trim() || isLoading}
-              className="w-9 h-9 bg-slate-800 hover:bg-slate-900 text-white rounded-full flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0"
+              aria-label="Send message"
+              disabled={!inputValue.trim() || isLoading || Boolean(studio && agentAwaitingApproval)}
+              className={studio ? studioPrimaryButton : "w-9 h-9 bg-slate-800 hover:bg-slate-900 text-white rounded-full flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0"}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              {studio ? 'Send ↑' : <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M2 21l21-9L2 3v7l15 2-15 2v7z" />
-              </svg>
+              </svg>}
             </button>
           </div>
+          {studio && <p className="mt-1 truncate px-0.5 text-[10px] text-[#596375]">{studio.selected ? 'Project + ' + studio.selected.name : 'Project context'}</p>}
         </div>
       )}
     </motion.div>

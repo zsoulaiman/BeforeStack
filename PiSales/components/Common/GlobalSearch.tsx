@@ -26,7 +26,7 @@ const TYPE_CONFIG: Record<string, { icon: React.ElementType; color: string; bg: 
 };
 
 const QUICK_LINKS = [
-  { label: "New Architecture", path: "/design-architecture/designer?new=1", icon: PenTool },
+  { label: "Intelligent Studio", path: "/platform/intelligent-studio", icon: PenTool },
   { label: "Knowledge Bank", path: "/platform/knowledge-bank", icon: Library },
   { label: "Presales Cycle", path: "/platform/presales-cycle", icon: Briefcase },
   { label: "Documentation", path: "/platform/documentation", icon: FileText },

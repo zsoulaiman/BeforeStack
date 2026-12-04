@@ -2,6 +2,24 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.bs-brand {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: var(--bs-logo-width, 181px);
+  aspect-ratio: 181 / 48;
+  overflow: hidden;
+}
+
+.bs-brand img {
+  position: absolute;
+  top: 50%;
+  inset-inline: 0;
+  width: 100%;
+  height: auto;
+  transform: translateY(-50%);
+}
+
 @theme {
   --font-*: initial;
   --font-inter: Inter, sans-serif;

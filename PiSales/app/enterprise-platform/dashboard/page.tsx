@@ -4,11 +4,8 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/context/AuthContext";
-import { 
-  Bot, PenTool, Map, MessageSquare, Activity, ArrowRight, Calendar,
-  Cloud, RefreshCw, ChevronRight, Share2, Copy, Check, FileText, TestTube,
-  Wifi, WifiOff, User, CheckCircle, XCircle, Clock
-} from "lucide-react";
+import ProjectDatesCard from "@/components/Common/ProjectDatesCard";
+import { Bot, PenTool, Map, MessageSquare, Activity, ArrowRight, Cloud, RefreshCw, ChevronRight, FileText, TestTube, User, CheckCircle, XCircle } from "lucide-react";
 
 const API_BASE_URL = '';
 
@@ -46,8 +43,6 @@ const getProviderInfo = (provider: CloudProvider) => {
 };
 
 const features = [
-  { title: "Chat with Diana", description: "Ask questions about architecture, costs, and best practices", icon: Bot, path: "/enterprise-platform/presales-bot", stats: "AI Assistant" },
-  { title: "Design Architecture", description: "Create and manage architecture diagrams", icon: PenTool, path: "/enterprise-platform/design-architecture", stats: "Visual Designer" },
   { title: "View Infrastructure", description: "Monitor deployed cloud resources", icon: Map, path: "/enterprise-platform/project-mapping", stats: "Live Sync" },
 ];
 
@@ -58,11 +53,6 @@ export default function ProjectDashboard() {
   const [activities, setActivities] = useState<RecentActivity[]>([]);
   const [kpis, setKpis] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [generatingLink, setGeneratingLink] = useState(false);
-
   useEffect(() => {
     const loadProject = async () => {
       const projectIdStr = localStorage.getItem('selectedProjectId');
@@ -99,27 +89,6 @@ export default function ProjectDashboard() {
     if (user?.email) loadProject();
   }, [router, user?.email]);
 
-  const handleGenerateShareLink = async () => {
-    if (!project) return;
-    setGeneratingLink(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/presales/share?project_id=${project.id}&client_email=${encodeURIComponent(project.client_name)}&expires_days=30`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setShareUrl(`${window.location.origin}/client/${data.share_token}`);
-      }
-    } catch (err) { console.error('Failed to generate share link:', err); }
-    finally { setGeneratingLink(false); }
-  };
-
-  const handleCopyLink = () => {
-    if (shareUrl) {
-      navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   const getActivityIcon = (type: string) => {
     switch (type) {
       case 'chat': return <MessageSquare className="w-4 h-4" />;
@@ -133,37 +102,14 @@ export default function ProjectDashboard() {
     return <div className="flex items-center justify-center h-96"><RefreshCw className="w-8 h-8 text-slate-600 animate-spin" /></div>;
   }
 
-  const providerInfo = getProviderInfo(project.provider);
   const isProjectActive = project.status !== 'closed';
 
   return (
     <div className="space-y-6">
-      {/* Project Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6">
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 bg-slate-100 rounded-xl flex items-center justify-center text-3xl">{providerInfo.icon}</div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-slate-900">{project.name}</h1>
-                <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-medium">{project.purpose}</span>
-                <span className={`px-2 py-0.5 rounded text-xs font-medium ${isProjectActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                  {isProjectActive ? 'Active' : 'Closed'}
-                </span>
-              </div>
-              <p className="text-slate-600 mt-1">{project.client_name} • {providerInfo.name}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setShowShareModal(true)} className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white hover:bg-slate-800 rounded-lg transition-colors text-sm font-medium">
-              <Share2 className="w-4 h-4" />Share with Client
-            </button>
-          </div>
-        </div>
-      </div>
+      <h1 className="sr-only">{project.name} dashboard</h1>
 
       {/* KPIs - New Layout */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Number of Deals */}
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-2">
@@ -181,7 +127,7 @@ export default function ProjectDashboard() {
             <Bot className="w-4 h-4 text-slate-400" />
           </div>
           <p className="text-2xl font-bold text-slate-900">{kpis?.ai_insights || 0}</p>
-          <p className="text-xs text-slate-500 mt-1">Diana AI suggestions</p>
+          <p className="text-xs text-slate-500 mt-1">Casper AI suggestions</p>
         </div>
         
         {/* Number of Tests */}
@@ -193,22 +139,10 @@ export default function ProjectDashboard() {
           <p className="text-2xl font-bold text-slate-900">{kpis?.tests_count || 0}</p>
           <p className="text-xs text-slate-500 mt-1">Tests performed</p>
         </div>
-        
-        {/* Cloud Connection Status */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm text-slate-500">Cloud Connection</span>
-            {project.service_account_loaded ? <Wifi className="w-4 h-4 text-green-500" /> : <WifiOff className="w-4 h-4 text-red-400" />}
-          </div>
-          <p className={`text-2xl font-bold ${project.service_account_loaded ? 'text-green-600' : 'text-red-500'}`}>
-            {project.service_account_loaded ? 'Connected' : 'Disconnected'}
-          </p>
-          <p className="text-xs text-slate-500 mt-1">{providerInfo.name} status</p>
-        </div>
       </div>
 
       {/* Second Row KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Architect */}
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-2">
@@ -231,37 +165,7 @@ export default function ProjectDashboard() {
           <p className="text-xs text-slate-500 mt-1">Current state</p>
         </div>
         
-        {/* Closing Date */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm text-slate-500">{isProjectActive ? 'Created Date' : 'Closed Date'}</span>
-            <Calendar className="w-4 h-4 text-slate-400" />
-          </div>
-          <p className="text-lg font-bold text-slate-900">
-            {isProjectActive 
-              ? new Date(project.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-              : project.closed_at 
-                ? new Date(project.closed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                : 'N/A'
-            }
-          </p>
-          <p className="text-xs text-slate-500 mt-1">{isProjectActive ? 'Project start' : 'Project end'}</p>
-        </div>
-        
-        {/* Last Update */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm text-slate-500">Last Updated</span>
-            <Clock className="w-4 h-4 text-slate-400" />
-          </div>
-          <p className="text-lg font-bold text-slate-900">
-            {project.updated_at 
-              ? new Date(project.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-              : new Date(project.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-            }
-          </p>
-          <p className="text-xs text-slate-500 mt-1">Latest activity</p>
-        </div>
+        <ProjectDatesCard project={project} />
       </div>
 
       {/* Quick Actions */}
@@ -307,40 +211,15 @@ export default function ProjectDashboard() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="bg-slate-900 rounded-xl p-6 text-white">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 bg-white/10 rounded-lg flex items-center justify-center"><Bot className="w-5 h-5" /></div>
-            <h3 className="font-semibold">Ask Diana</h3>
+            <h3 className="font-semibold">Ask Casper</h3>
           </div>
-          <p className="text-slate-300 text-sm mb-4">Get instant answers about your {providerInfo.name} infrastructure, costs, or architecture recommendations.</p>
-          <Link href="/enterprise-platform/presales-bot">
+          <p className="text-slate-300 text-sm mb-4">Get instant answers about your cloud infrastructure, costs, or architecture recommendations.</p>
+          <Link href="/enterprise-platform/intelligent-studio?view=conversation">
             <button className="w-full py-2.5 bg-white text-slate-900 rounded-lg font-medium hover:bg-slate-100 transition-colors flex items-center justify-center gap-2">Start Conversation <ArrowRight className="w-4 h-4" /></button>
           </Link>
         </motion.div>
       </div>
 
-      {/* Share Modal */}
-      {showShareModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-slate-900">Share with Client</h2>
-              <button onClick={() => { setShowShareModal(false); setShareUrl(null); setCopied(false); }} className="p-2 hover:bg-slate-100 rounded-lg transition-colors"><span className="text-2xl text-slate-400">×</span></button>
-            </div>
-            <p className="text-slate-600 mb-6">Generate a secure link to share this project's presales data with <strong>{project.client_name}</strong>. The link will expire in 30 days.</p>
-            {!shareUrl ? (
-              <button onClick={handleGenerateShareLink} disabled={generatingLink} className="w-full py-3 bg-slate-900 text-white rounded-lg font-medium hover:bg-slate-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
-                {generatingLink ? <><RefreshCw className="w-4 h-4 animate-spin" />Generating Link...</> : <><Share2 className="w-4 h-4" />Generate Secure Link</>}
-              </button>
-            ) : (
-              <div className="space-y-4">
-                <div className="bg-slate-50 rounded-lg p-4 border border-slate-200"><p className="text-xs text-slate-500 mb-2">Shareable Link</p><p className="text-sm text-slate-900 break-all font-mono">{shareUrl}</p></div>
-                <button onClick={handleCopyLink} className="w-full py-3 bg-slate-900 text-white rounded-lg font-medium hover:bg-slate-800 transition-colors flex items-center justify-center gap-2">
-                  {copied ? <><Check className="w-4 h-4" />Copied!</> : <><Copy className="w-4 h-4" />Copy Link</>}
-                </button>
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4"><p className="text-xs text-blue-900 font-medium mb-1">🔒 Secure & Private</p><p className="text-xs text-blue-700">This link is unique and expires in 30 days.</p></div>
-              </div>
-            )}
-          </motion.div>
-        </div>
-      )}
     </div>
   );
 }

@@ -26,6 +26,15 @@ import {
   ArchitectureVersion,
 } from "@/hooks/useDesignerArchitectures";
 import DianaDesignerChat from "@/components/DianaDesignerChat";
+import Link from "next/link";
+import IntelligentStudio, {
+  studioButton,
+  formatStudioServiceName,
+  type ContextTab,
+  type StudioComponent,
+  type StudioProject,
+  type StudioView,
+} from "@/components/Studio/IntelligentStudio";
 import DianaCanvasWorkspace from "@/components/Diana/DianaCanvasWorkspace";
 import ScenarioPanel from "@/components/Designer/ScenarioPanel";
 import { DesignerToolbar, ArchitectureTemplate } from "@/components/Designer";
@@ -171,7 +180,9 @@ interface Shape {
     compliance?: string[];
     costTier?: string;
   };
-  nodeData?: any; // Original node data from Diana
+  position?: DesignerNode["position"];
+  data?: DesignerNode["data"];
+  nodeData?: any; // Original node data from Casper
 }
 
 // Professional Miro-style SVG Icons
@@ -1330,7 +1341,7 @@ interface ArchitectureJSON {
   diagram_url: string;
 }
 
-function MiroStyleWhiteboardContent() {
+function MiroStyleWhiteboardContent({ studioProject }: { studioProject?: StudioProject }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -1534,24 +1545,25 @@ function MiroStyleWhiteboardContent() {
   const canRedo = historyIndexRef.current < historyRef.current.length - 1;
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      const sig = structuralSig(shapes, connections);
+    const syncHistory = () => {
       const current = historyRef.current[historyIndexRef.current];
-      const currentSig = current ? structuralSig(current.shapes, current.connections) : null;
-      if (sig === currentSig) {
-        isRestoringHistoryRef.current = false;
-        return;
-      }
-      if (isRestoringHistoryRef.current) {
+      const signature = structuralSig(shapes, connections);
+      const currentSignature = current ? structuralSig(current.shapes, current.connections) : null;
+      if (signature === currentSignature || isRestoringHistoryRef.current) {
         isRestoringHistoryRef.current = false;
         return;
       }
       recordHistory(shapes, connections);
-    }, 350);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shapes, connections]);
-  
+    };
+
+    if (studioProject) {
+      syncHistory();
+      return;
+    }
+    const timer = setTimeout(syncHistory, 350);
+    return () => clearTimeout(timer);
+  }, [shapes, connections, studioProject, structuralSig, recordHistory]);
+
   // Service config panel state (70%/30% split)
   const [serviceConfigPanel, setServiceConfigPanel] = useState<ServiceConfigState>({
     isOpen: false,
@@ -1652,6 +1664,20 @@ function MiroStyleWhiteboardContent() {
   // Diana analyze request state
   const [dianaAnalyzeRequest, setDianaAnalyzeRequest] = useState<'validate' | 'suggestions' | 'score' | null>(null);
   const [isDianaPanelOpen, setIsDianaPanelOpen] = useState(false);
+  const [studioView, setStudioView] = useState<StudioView>(() => {
+    const view = searchParams.get('view');
+    return view === 'conversation' || view === 'canvas' ? view : 'split';
+  });
+  const [studioContextTab, setStudioContextTab] = useState<ContextTab>('inspector');
+  const [studioPrompt, setStudioPrompt] = useState<{ text: string | undefined } | null>(null);
+  const [studioReview, setStudioReview] = useState(0);
+  const [studioFit, setStudioFit] = useState(0);
+  const [studioSavedSnapshot, setStudioSavedSnapshot] = useState('');
+  const studioProjectHref = platform === 'enterprise_platform' ? '/enterprise-platform/dashboard' : '/platform/dashboard';
+  const askStudioCasper = (text?: string) => {
+    if (studioView === 'canvas') setStudioView('split');
+    setStudioPrompt({ text });
+  };
   const [isScenarioPanelOpen, setIsScenarioPanelOpen] = useState(false);
 
   // Library shape selection for click-to-draw
@@ -1959,7 +1985,7 @@ function MiroStyleWhiteboardContent() {
           
           return {
             id: node.id || `node_${index}`,
-            type: 'designerService', // Diana's node type
+            type: 'designerService', // Casper's node type
             position: node.position || { x: 0, y: 0 },
             data: {
               ...node.data,
@@ -4092,7 +4118,7 @@ function MiroStyleWhiteboardContent() {
         
         const arch = await res.json();
         
-        if (arch) {
+        if (arch && (!studioProject || Number(arch.project_id) === studioProject.id)) {
           console.log("✅ Found architecture:", arch.name);
           
           // Ensure unique IDs for shapes (fix for duplicate key errors)
@@ -4125,6 +4151,12 @@ function MiroStyleWhiteboardContent() {
           setConnections(connectionsWithUniqueIds);
           setCurrentArchitectureId(arch.id);
           setCurrentArchitectureName(arch.name);
+          if (studioProject) {
+            historyRef.current = [];
+            historyIndexRef.current = -1;
+            isRestoringHistoryRef.current = false;
+            setStudioSavedSnapshot(JSON.stringify([shapesWithUniqueIds, connectionsWithUniqueIds]));
+          }
         } else {
           console.warn("⚠️ Architecture not found:", archId);
         }
@@ -4134,7 +4166,7 @@ function MiroStyleWhiteboardContent() {
     };
 
     loadSavedArchitecture();
-  }, [mounted, searchParams, userEmail, platform]);
+  }, [mounted, searchParams, userEmail, platform, studioProject]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -5320,6 +5352,1122 @@ function MiroStyleWhiteboardContent() {
     return null;
   }
 
+  const getCanvasDataForSave = () => {
+    if (studioProject) return { shapes, connections };
+    const { nodes: canvasNodes, edges: canvasEdges } = reactFlowDataRef.current;
+    const rendered = new Set(canvasNodes.map(node => node.id));
+    return {
+      shapes: [...canvasNodes, ...shapes.filter(shape => !rendered.has(shape.id))],
+      connections: canvasEdges.length ? canvasEdges : connections,
+    };
+  };
+
+  const createNamedArchitecture = async () => {
+    const name = saveNameInput.trim();
+    if (!name || !userEmail || isSaving) return;
+    setIsSaving(true);
+    try {
+      const data = getCanvasDataForSave();
+      const saved = await createArchitecture(name, data.shapes, data.connections);
+      setCurrentArchitectureId(saved.id);
+      setCurrentArchitectureName(name);
+      if (studioProject) setStudioSavedSnapshot(JSON.stringify([shapes, connections]));
+      window.dispatchEvent(new Event('architectures-updated'));
+      setShowSaveModal(false);
+      setSaveNameInput("");
+    } catch (error) {
+      console.error("Failed to save architecture:", error);
+      alert("Failed to save architecture");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const saveDesignerArchitecture = async () => {
+    if (isSaving) return;
+    if (!userEmail) {
+      alert("Please log in to save architectures");
+      return;
+    }
+    if (!currentArchitectureId) {
+      setSaveNameInput(`Architecture ${new Date().toLocaleDateString()}`);
+      setShowSaveModal(true);
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveSuccess(false);
+    try {
+      await updateArchitecture(currentArchitectureId, getCanvasDataForSave(), true);
+      if (studioProject) setStudioSavedSnapshot(JSON.stringify([shapes, connections]));
+      window.dispatchEvent(new Event('architectures-updated'));
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2000);
+      try {
+        const versions = await getVersions(currentArchitectureId);
+        setLoadedVersions(previous => ({ ...previous, [currentArchitectureId]: versions }));
+      } catch (error) {
+        console.warn("Failed to refresh architecture versions:", error);
+      }
+    } catch (error) {
+      console.error("Failed to save architecture:", error);
+      alert("Failed to save architecture");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const studioComponents = studioProject ? shapes.map(toStudioComponent).filter(component => Boolean(component.name)) : [];
+  const studioSelected = studioComponents.find(component => component.id === selectedShapes[0]);
+  const syncStudioCanvas = (nodes: DesignerNode[], edges: DesignerEdge[]) => {
+    const ids = new Set(nodes.map(node => node.id));
+    const renderedTypes = ['cloud-icon', 'designerService', 'shape', 'shapeNode', 'textNode', 'phase-header'];
+    setShapes(previous => [
+      ...previous.filter(shape => !ids.has(shape.id) && !renderedTypes.includes(shape.type) && !shape.position),
+      ...nodes.map(node => ({ ...node, selected: false }) as unknown as Shape),
+    ]);
+    setConnections(edges.map(edge => ({
+      ...edge,
+      from: edge.source,
+      to: edge.target,
+      rfType: edge.type,
+    }) as unknown as Connection));
+    setSelectedShapes(previous => previous.filter(id => ids.has(id)));
+  };
+
+  const designerCanvas = (
+        <ReactFlowDesignerCanvas
+          key={canvasResetKey}
+          studio={Boolean(studioProject)}
+          fitRequest={studioFit}
+          onStudioEdit={studioProject ? syncStudioCanvas : undefined}
+          initialNodes={[
+            ...shapes
+              .filter(s => s.type === 'cloud-icon' && s.cloudIcon)
+              .map(s => ({
+                id: s.id,
+                type: 'designerService',
+                position: { x: s.x, y: s.y },
+                data: {
+                  label: studioProject ? toStudioComponent(s).name : s.cloudIcon?.name?.replace(/_/g, ' ') || s.text || 'Service',
+                  serviceKey: s.cloudIcon?.name || 'cloud_generic',
+                  ...(studioProject ? s.nodeData : undefined),
+                  category: s.cloudIcon?.category || 'General',
+                  provider: s.cloudIcon?.provider || 'gcp',
+                  iconPath: s.cloudIcon?.path || '/logo-cloud/gcp_svg/cloud_generic.svg',
+                },
+              })),
+            ...(shapes as any[])
+              .filter(s => s.type === 'phase-header' || s.isPhaseHeader)
+              .map(phaseHeaderToNode),
+          ] as any}
+          initialEdges={connections.map((c: any) => {
+            if (c && (c.source || c.target)) {
+              return {
+                id: c.id,
+                source: c.source,
+                target: c.target,
+                sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
+                targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
+                type: c.rfType || c.type || 'custom',
+                style: typeof c.style === 'object' ? c.style : undefined,
+                markerEnd: c.markerEnd || undefined,
+                markerStart: c.markerStart || undefined,
+                animated: c.animated || false,
+                data: c.data || { label: c.label || '' },
+              };
+            }
+            return {
+              id: c.id,
+              source: c.from,
+              target: c.to,
+              sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
+              targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
+              type: 'custom',
+              data: { label: c.label || '' },
+            };
+          }) as any}
+          onNodesChange={(newNodes: any) => {
+            // Sync ReactFlow nodes back to shapes - both update existing AND add new
+            setShapes(prev => {
+              const prevIds = new Set(prev.map(s => s.id));
+              const nodeMap = new Map(newNodes.map((n: any) => [n.id, n]));
+
+              // Update existing shapes
+              const updated = prev.map(shape => {
+                const node = nodeMap.get(shape.id) as any;
+                if (node && shape.type === 'cloud-icon') {
+                  return {
+                    ...shape,
+                    x: node.position?.x ?? shape.x,
+                    y: node.position?.y ?? shape.y,
+                  };
+                }
+                return shape;
+              });
+
+              // Add new nodes that don't exist in shapes yet (from ReactFlow drag-drop)
+              const newShapes: Shape[] = [];
+              for (const node of newNodes) {
+                if (!prevIds.has(node.id) && node.type === 'designerService' && node.data) {
+                  const newShape: Shape = {
+                    id: node.id,
+                    type: 'cloud-icon',
+                    x: node.position?.x ?? 100,
+                    y: node.position?.y ?? 100,
+                    width: node.width || 120,
+                    height: node.height || 120,
+                    color: '#FFFFFF',
+                    cloudIcon: {
+                      provider: node.data.provider || 'gcp',
+                      name: node.data.serviceKey || node.data.label || 'Service',
+                      path: node.data.iconPath || `/logo-cloud/gcp_svg/${node.data.serviceKey || 'cloud_generic'}.svg`,
+                      category: node.data.category,
+                    },
+                    nodeData: node.data,
+                    borderWidth: 0,
+                    fillOpacity: 0,
+                  };
+                  newShapes.push(newShape);
+                }
+              }
+
+              return [...updated, ...newShapes];
+            });
+          }}
+          onEdgesChange={(newEdges: any) => {
+            // Sync ReactFlow edges back to connections
+            setConnections(
+              newEdges.map((e: any) => ({
+                id: String(e.id),
+                from: String(e.source || ''),
+                to: String(e.target || ''),
+                source: String(e.source || ''),
+                target: String(e.target || ''),
+                sourceHandle: e.sourceHandle ?? null,
+                targetHandle: e.targetHandle ?? null,
+                rfType: String(e.type || 'custom'),
+                type: 'elbow' as const,
+                style: (e.style && typeof e.style === 'object') ? e.style : (e.style || 'solid'),
+                color: (e.style && typeof e.style === 'object' && e.style.stroke) ? e.style.stroke : '#3B82F6',
+                label: e.data?.label || '',
+                markerEnd: e.markerEnd || undefined,
+                markerStart: e.markerStart || undefined,
+                animated: e.animated || false,
+                data: e.data || { label: e.data?.label || '' },
+              }))
+            );
+          }}
+          onSave={(nodes: any, edges: any) => {
+            // Store current ReactFlow data in ref for saving
+            reactFlowDataRef.current = { nodes, edges };
+          }}
+          onEdgeSelect={(edgeId: string | null) => {
+            setSelectedConnection(edgeId);
+          }}
+          onNodeSelect={(nodeId: string | null) => {
+            if (nodeId) {
+              setSelectedShapes([nodeId]);
+              if (studioProject) setStudioContextTab('inspector');
+            } else {
+              setSelectedShapes([]);
+            }
+          }}
+          externalNodes={[
+            // Handle ReactFlow nodes loaded from DB (already in correct format)
+            ...(shapes as any[])
+              .filter(s => s.type === 'designerService' || s.type === 'shape' || s.type === 'shapeNode' || s.type === 'textNode' || s.type === 'text')
+              .filter(s => s.position && s.data) // Must have ReactFlow structure
+              .map(s => s), // Pass through as-is
+            // Cloud service icons (old format)
+            ...shapes
+              .filter(s => s.type === 'cloud-icon' && s.cloudIcon && !s.position)
+              .map(s => ({
+                id: s.id,
+                type: 'designerService',
+                position: { x: s.x, y: s.y },
+                data: {
+                  label: studioProject ? toStudioComponent(s).name : s.cloudIcon?.name?.replace(/_/g, ' ') || s.text || 'Service',
+                  serviceKey: s.cloudIcon?.name || 'cloud_generic',
+                  ...(studioProject ? s.nodeData : undefined),
+                  category: s.cloudIcon?.category || 'General',
+                  provider: s.cloudIcon?.provider || 'gcp',
+                  iconPath: s.cloudIcon?.path || '/logo-cloud/gcp_svg/cloud_generic.svg',
+                  backgroundColor: s.color,
+                  borderColor: s.borderColor,
+                  borderWidth: s.borderWidth,
+                  fillOpacity: s.fillOpacity,
+                  width: s.width,
+                  height: s.height,
+                },
+              })),
+            // Regular shapes (old format - rectangle, circle, triangle, diamond, etc.)
+            ...(shapes as any[])
+              .filter(s => s.type !== 'cloud-icon' && s.type !== 'text' && s.type !== 'pen' && s.type !== 'sticky' && s.type !== 'designerService' && s.type !== 'shape' && s.type !== 'shapeNode' && s.type !== 'phase-header' && !s.isPhaseHeader && !s.position)
+              .map(s => ({
+                id: s.id,
+                type: 'shape',
+                position: { x: s.x, y: s.y },
+                data: {
+                  label: s.text || '',
+                  shapeType: s.specificShapeId || s.type,
+                  fill: s.color,
+                  stroke: s.borderColor || '#3B82F6',
+                  strokeWidth: s.borderWidth || 2,
+                  fillOpacity: s.fillOpacity !== undefined ? s.fillOpacity : 1,
+                  width: s.width,
+                  height: s.height,
+                },
+              })),
+            // Phase header labels (tiered-phase layout)
+            ...(shapes as any[])
+              .filter(s => s.type === 'phase-header' || s.isPhaseHeader)
+              .map(phaseHeaderToNode),
+          ] as any}
+          externalEdges={connections.map((c: any) => {
+            const normalizeEdgeStyle = (raw: any): Record<string, any> => {
+              if (!raw) return {};
+              if (typeof raw === 'object') return raw;
+              if (typeof raw !== 'string') return {};
+              const s = raw;
+              if (s === 'dashed') return { strokeDasharray: '8 4' };
+              if (s === 'dotted') return { strokeDasharray: '3 3' };
+              if (s === 'dash-dot') return { strokeDasharray: '8 3 2 3' };
+              if (s === 'dash-dot-dot') return { strokeDasharray: '8 3 2 3 2 3' };
+              if (s === 'long-dash') return { strokeDasharray: '12 6' };
+              return {};
+            };
+
+            if (c && (c.source || c.target)) {
+              return {
+                ...c,
+                type: c.rfType || c.type || 'step',
+                sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
+                targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
+                style: normalizeEdgeStyle(c.style),
+                markerEnd: c.markerEnd || undefined,
+                animated: c.animated || false,
+                data: c.data || { label: c.label || '' },
+              };
+            }
+            return {
+              id: c.id,
+              source: c.from,
+              target: c.to,
+              sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
+              targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
+              type: c.rfType || c.type || 'step',
+              style: normalizeEdgeStyle(c.style),
+              markerEnd: c.markerEnd || undefined,
+              animated: c.animated || false,
+              data: c.data || {
+                label: c.label || '',
+                strokeColor: typeof c.style === 'object' ? c.style?.stroke : undefined,
+                strokeWidth: typeof c.style === 'object' ? c.style?.strokeWidth : undefined,
+                strokeStyle: typeof c.style === 'object' && c.style?.strokeDasharray === '8 4' ? 'dashed' : typeof c.style === 'object' && c.style?.strokeDasharray === '3 3' ? 'dotted' : 'solid',
+              },
+            };
+          }) as any}
+          previewNodes={previewNodes as any}
+          previewEdges={previewEdges as any}
+          selectedEdgeStyle={reactFlowEdgeStyle}
+          selectedShapeStyle={reactFlowShapeStyle}
+          selectedTool={selectedTool}
+          onToolChange={(tool) => setSelectedTool(tool ?? 'select')}
+          onOpenServiceConfig={studioProject ? (info) => {
+            setSelectedShapes([info.serviceId]);
+            setStudioContextTab('inspector');
+          } : handleOpenServiceConfig}
+          architectureId={currentArchitectureId ? String(currentArchitectureId) : `session-${typeof window !== 'undefined' ? (window as any).__pisalesSessionId || ((window as any).__pisalesSessionId = Date.now()) : 'default'}`}
+        />
+  );
+  const designerChat = (
+      <DianaDesignerChat
+        studio={studioProject ? {
+          project: studioProject,
+          email: userEmail,
+          selected: studioSelected,
+          prompt: studioPrompt,
+          review: studioReview,
+          historyHref: platform === 'enterprise_platform' ? '/enterprise-platform/presales-bot' : '/platform/presales-bot',
+          onShowPreview: () => {
+            if (studioView === 'conversation') setStudioView('split');
+            setStudioFit(previous => previous + 1);
+          },
+        } : undefined}
+        currentArchitecture={{
+          shapes: studioProject ? shapes.map(toCasperShape) : shapes,
+          connections: studioProject ? connections.map(connection => ({
+            ...connection, from: connection.from || connection.source, to: connection.to || connection.target,
+          })) : connections,
+        }}
+        onArchitectureUpdate={(newShapes, newConnections) => {
+          setShapes(newShapes);
+          setConnections(newConnections);
+          setPreviewNodes(null);
+          setPreviewEdges(null);
+        }}
+        onPreviewUpdate={(pShapes, pConnections) => {
+          // Convert shapes/connections from Diana shadow layout into ReactFlow preview nodes/edges
+          if (!pShapes || !pConnections) {
+            setPreviewNodes(null);
+            setPreviewEdges(null);
+            return;
+          }
+          const nodes = [
+            ...(pShapes as any[])
+              .filter(s => s.type === 'cloud-icon' && s.cloudIcon)
+              .map(s => ({
+                id: s.id,
+                type: 'designerService',
+                position: { x: s.x, y: s.y },
+                data: {
+                  label: studioProject ? toStudioComponent(s).name : s.cloudIcon?.name?.replace(/_/g, ' ') || s.text || 'Service',
+                  serviceKey: s.cloudIcon?.name || 'cloud_generic',
+                  category: s.cloudIcon?.category || 'General',
+                  provider: s.cloudIcon?.provider || 'gcp',
+                  iconPath: s.cloudIcon?.path || '/logo-cloud/gcp_svg/cloud_generic.svg',
+                  width: s.width,
+                  height: s.height,
+                  _changeType: s._changeType || 'added',
+                },
+                width: s.width,
+                height: s.height,
+              })),
+            ...(pShapes as any[])
+              .filter(s => s.type === 'phase-header' || s.isPhaseHeader)
+              .map(phaseHeaderToNode),
+          ];
+
+          // Preserve Diana's rich per-connection styling (color, width, dash,
+          // animation, routing handles) so the preview looks like the real diagram.
+          const edges = (pConnections as any[]).map(c => {
+            const dash = c.style?.strokeDasharray;
+            const strokeStyle = (dash && String(dash) !== '0' && String(dash) !== 'none')
+              ? (String(dash).startsWith('2') || String(dash).startsWith('3') ? 'dotted' : 'dashed')
+              : 'solid';
+            return {
+              id: c.id,
+              source: c.from,
+              target: c.to,
+              sourceHandle: c.sourceHandle,
+              targetHandle: c.targetHandle,
+              type: c.type || 'custom',
+              animated: c.animated || false,
+              label: c.label || '',
+              style: c.style || {},
+              data: {
+                label: c.label || '',
+                strokeColor: c.style?.stroke,
+                strokeWidth: c.style?.strokeWidth,
+                strokeStyle,
+                animated: c.animated || false,
+              },
+            };
+          });
+
+          setPreviewNodes(nodes as any);
+          setPreviewEdges(edges as any);
+        }}
+        analyzeRequest={dianaAnalyzeRequest}
+        onAnalyzeComplete={() => setDianaAnalyzeRequest(null)}
+        isOpen={Boolean(studioProject) || isDianaPanelOpen}
+        onClose={() => setIsDianaPanelOpen(false)}
+      />
+  );
+  const architectureDialogs = (
+    <>
+      {/* Saved Architectures Modal */}
+      <AnimatePresence>
+        {showSavedArchitectures && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+            onClick={() => setShowSavedArchitectures(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="max-h-[80vh] w-full max-w-2xl overflow-hidden rounded-xl bg-white shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-gray-200 p-6">
+                <h2 className="text-xl font-bold text-gray-800">
+                  My Architectures
+                </h2>
+                <button
+                  onClick={() => setShowSavedArchitectures(false)}
+                  className="rounded-lg p-2 transition-colors hover:bg-gray-100"
+                >
+                  <svg
+                    className="h-5 w-5"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M6 18L18 6M6 6l12 12"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div className="max-h-[60vh] overflow-y-auto p-6">
+                {!userEmail ? (
+                  <div className="py-12 text-center text-gray-500">
+                    <svg
+                      className="mx-auto mb-4 h-16 w-16 text-gray-300"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                      />
+                    </svg>
+                    <p className="text-lg font-medium">Please log in</p>
+                    <p className="mt-2 text-sm">
+                      Log in to save and view your architectures
+                    </p>
+                  </div>
+                ) : archLoading ? (
+                  <div className="py-12 text-center text-gray-500">
+                    <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-blue-500 border-t-transparent"></div>
+                    <p>Loading architectures...</p>
+                  </div>
+                ) : dbArchitectures.length === 0 ? (
+                  <div className="py-12 text-center text-gray-500">
+                    <svg
+                      className="mx-auto mb-4 h-16 w-16 text-gray-300"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+                      />
+                    </svg>
+                    <p className="text-lg font-medium">
+                      No saved architectures yet
+                    </p>
+                    <p className="mt-2 text-sm">
+                      Create an architecture and click Save to store it here
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {dbArchitectures.map((arch: any) => (
+                      <details
+                        key={arch.id}
+                        className="group"
+                        onToggle={async e => {
+                          // Load versions when expanding
+                          if ((e.currentTarget as HTMLDetailsElement).open && !loadedVersions[arch.id]) {
+                            const versions = await getVersions(arch.id);
+                            setLoadedVersions(prev => ({
+                              ...prev,
+                              [arch.id]: versions,
+                            }));
+                          }
+                        }}
+                      >
+                        <summary className="cursor-pointer list-none rounded-lg border border-gray-200 p-4 transition-all hover:border-blue-300 hover:bg-blue-50/50">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              <svg
+                                className="h-4 w-4 text-gray-400 transition-transform group-open:rotate-90"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M9 5l7 7-7 7"
+                                />
+                              </svg>
+                              <div>
+                                <h3 className="font-semibold text-gray-800">
+                                  {arch.name}
+                                </h3>
+                                <p className="text-sm text-gray-500">
+                                  {new Date(arch.updated_at).toLocaleString()} •{" "}
+                                  {arch.shapes?.length || 0} components •{" "}
+                                  {arch.version_count || 1} version(s)
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {/* Rename button */}
+                              <button
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  setSelectedArchForAction(arch);
+                                  setRenameInput(arch.name);
+                                  setShowRenameArchModal(true);
+                                }}
+                                className="rounded-lg p-2 text-blue-500 transition-colors hover:bg-blue-100"
+                                title="Rename architecture"
+                              >
+                                <svg
+                                  className="h-4 w-4"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  viewBox="0 0 24 24"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                                  />
+                                </svg>
+                              </button>
+                              {/* Delete button */}
+                              <button
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  setSelectedArchForAction(arch);
+                                  setShowDeleteArchModal(true);
+                                }}
+                                className="rounded-lg p-2 text-red-500 transition-colors hover:bg-red-100"
+                                title="Delete architecture"
+                              >
+                                <svg
+                                  className="h-4 w-4"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  viewBox="0 0 24 24"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                  />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                        </summary>
+                        <div className="mt-2 ml-7 space-y-2 pb-2">
+                          {/* Latest version (current state) */}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                            className="cursor-pointer rounded-lg border border-blue-200 bg-blue-50 p-3 transition-colors hover:bg-blue-100"
+                            onClick={() => {
+                              setSelectedArchForAction(arch);
+                              setSelectedVersionForAction({
+                                shapes: arch.shapes,
+                                connections: arch.connections,
+                                isLatest: true,
+                              });
+                              setShowLoadConfirmModal(true);
+                            }}
+                          >
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="text-sm font-medium text-blue-700">
+                                  Latest
+                                </span>
+                                <p className="text-xs text-blue-600">
+                                  {new Date(arch.timestamp).toLocaleString()}
+                                </p>
+                              </div>
+                              <span className="rounded bg-blue-200 px-2 py-1 text-xs text-blue-800">
+                                Current
+                              </span>
+                            </div>
+                          </div>
+                          {/* Previous versions */}
+                          {loadedVersions[arch.id]?.length > 0 ? (
+                            loadedVersions[arch.id].map((version: any, idx: number) => (
+                              <div
+                                key={version.id || idx}
+                                className="rounded-lg border border-gray-200 bg-gray-50 p-3 transition-colors hover:bg-gray-100"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                                    className="flex-1 cursor-pointer"
+                                    onClick={() => {
+                                      setSelectedArchForAction(arch);
+                                      setSelectedVersionForAction({
+                                        ...version,
+                                        isLatest: false,
+                                      });
+                                      setShowLoadConfirmModal(true);
+                                    }}
+                                  >
+                                    <span className="text-sm font-medium text-gray-700">
+                                      Version {loadedVersions[arch.id].length - idx}
+                                    </span>
+                                    <p className="text-xs text-gray-500">
+                                      {new Date(
+                                        version.created_at
+                                      ).toLocaleString()}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <span className="mr-2 text-xs text-gray-500">
+                                      {version.shapes?.length || 0} components
+                                    </span>
+                                    {/* Delete version button */}
+                                    <button
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        setSelectedArchForAction(arch);
+                                        setSelectedVersionForAction({
+                                          ...version,
+                                          idx: idx,
+                                        });
+                                        setShowDeleteVersionModal(true);
+                                      }}
+                                      className="rounded p-1 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                                      title="Delete this version"
+                                    >
+                                      <svg
+                                        className="h-3 w-3"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        viewBox="0 0 24 24"
+                                      >
+                                        <path
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                          strokeWidth={2}
+                                          d="M6 18L18 6M6 6l12 12"
+                                        />
+                                      </svg>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="text-xs text-gray-400 italic">Click to load version history...</p>
+                          )}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Save Architecture Modal */}
+      <AnimatePresence>
+        {showSaveModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+            onClick={() => setShowSaveModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              <h2 className="mb-4 text-xl font-bold text-gray-800">
+                Save Architecture
+              </h2>
+              <p className="mb-4 text-gray-600">
+                Enter a name for your architecture:
+              </p>
+              <input
+                type="text"
+                value={saveNameInput}
+                onChange={e => setSaveNameInput(e.target.value)}
+                className="mb-6 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                placeholder="Architecture name..."
+                autoFocus
+                aria-label="Architecture name"
+                onKeyDown={event => {
+                  if (event.key === "Enter") void createNamedArchitecture();
+                }}
+              />
+              <div className="flex justify-end gap-3">
+                <button
+                  onClick={() => {
+                    setShowSaveModal(false);
+                    setSaveNameInput("");
+                  }}
+                  className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={createNamedArchitecture}
+                  disabled={isSaving || !saveNameInput.trim()}
+                  className="rounded-lg bg-blue-600 px-6 py-2 font-medium text-white transition-colors hover:bg-blue-700"
+                >
+                  Save
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Architecture Modal */}
+      <AnimatePresence>
+        {showDeleteArchModal && selectedArchForAction && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
+            onClick={() => setShowDeleteArchModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="mb-4 flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
+                  <svg
+                    className="h-6 w-6 text-red-600"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-gray-800">
+                    Delete Architecture
+                  </h2>
+                  <p className="text-sm text-gray-500">This cannot be undone</p>
+                </div>
+              </div>
+              <p className="mb-6 text-gray-600">
+                Are you sure you want to delete{" "}
+                <strong>"{selectedArchForAction.name}"</strong> and all its
+                versions?
+              </p>
+              <div className="flex justify-end gap-3">
+                <button
+                  onClick={() => setShowDeleteArchModal(false)}
+                  className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      await deleteArchitecture(selectedArchForAction.id);
+                      setShowDeleteArchModal(false);
+                      await fetchArchitectures();
+                    } catch (err) {
+                      console.error("Failed to delete:", err);
+                      alert("Failed to delete architecture");
+                    }
+                  }}
+                  className="rounded-lg bg-red-600 px-6 py-2 font-medium text-white transition-colors hover:bg-red-700"
+                >
+                  Delete
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Rename Architecture Modal */}
+      <AnimatePresence>
+        {showRenameArchModal && selectedArchForAction && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
+            onClick={() => setShowRenameArchModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              <h2 className="mb-4 text-xl font-bold text-gray-800">
+                Rename Architecture
+              </h2>
+              <input
+                type="text"
+                value={renameInput}
+                onChange={e => setRenameInput(e.target.value)}
+                className="mb-6 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                autoFocus
+                onKeyDown={async e => {
+                  if (e.key === "Enter" && renameInput.trim()) {
+                    try {
+                      await updateArchitecture(
+                        selectedArchForAction.id,
+                        { name: renameInput.trim() },
+                        false
+                      );
+                      setShowRenameArchModal(false);
+                      await fetchArchitectures();
+                    } catch (err) {
+                      console.error("Failed to rename:", err);
+                    }
+                  }
+                }}
+              />
+              <div className="flex justify-end gap-3">
+                <button
+                  onClick={() => setShowRenameArchModal(false)}
+                  className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!renameInput.trim()) return;
+                    try {
+                      await updateArchitecture(
+                        selectedArchForAction.id,
+                        { name: renameInput.trim() },
+                        false
+                      );
+                      setShowRenameArchModal(false);
+                      await fetchArchitectures();
+                    } catch (err) {
+                      console.error("Failed to rename:", err);
+                    }
+                  }}
+                  disabled={isSaving || !saveNameInput.trim()}
+                  className="rounded-lg bg-blue-600 px-6 py-2 font-medium text-white transition-colors hover:bg-blue-700"
+                >
+                  Rename
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Version Modal */}
+      <AnimatePresence>
+        {showDeleteVersionModal &&
+          selectedArchForAction &&
+          selectedVersionForAction && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
+              onClick={() => setShowDeleteVersionModal(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
+                onClick={e => e.stopPropagation()}
+              >
+                <h2 className="mb-2 text-xl font-bold text-gray-800">
+                  Delete Version
+                </h2>
+                <p className="mb-6 text-gray-600">
+                  Delete this version from "{selectedArchForAction.name}"?
+                </p>
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => setShowDeleteVersionModal(false)}
+                    className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={async () => {
+                      try {
+                        await deleteVersion(selectedVersionForAction.id);
+                        setShowDeleteVersionModal(false);
+                        // Refresh versions
+                        const versions = await getVersions(
+                          selectedArchForAction.id
+                        );
+                        setLoadedVersions(prev => ({
+                          ...prev,
+                          [selectedArchForAction.id]: versions,
+                        }));
+                      } catch (err) {
+                        console.error("Failed to delete version:", err);
+                        alert("Failed to delete version");
+                      }
+                    }}
+                    className="rounded-lg bg-red-600 px-6 py-2 font-medium text-white transition-colors hover:bg-red-700"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+      </AnimatePresence>
+
+      {/* Load Confirmation Modal */}
+      <AnimatePresence>
+        {showLoadConfirmModal &&
+          selectedArchForAction &&
+          selectedVersionForAction && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
+              onClick={() => setShowLoadConfirmModal(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
+                onClick={e => e.stopPropagation()}
+              >
+                <h2 className="mb-2 text-xl font-bold text-gray-800">
+                  Load Architecture
+                </h2>
+                <p className="mb-6 text-gray-600">
+                  Load "{selectedArchForAction.name}"? This will replace your
+                  current canvas.
+                </p>
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => setShowLoadConfirmModal(false)}
+                    className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      setCanvasResetKey(k => k + 1);
+                      reactFlowDataRef.current = { nodes: [], edges: [] };
+                      setSelectedShapes([]);
+                      setSelectedConnection(null);
+                      setShapes(selectedVersionForAction.shapes || []);
+                      setConnections(selectedVersionForAction.connections || []);
+                      setCurrentArchitectureId(selectedArchForAction.id);
+                      setCurrentArchitectureName(selectedArchForAction.name);
+                      if (studioProject) {
+                        historyRef.current = [];
+                        historyIndexRef.current = -1;
+                        isRestoringHistoryRef.current = false;
+                        setStudioSavedSnapshot(JSON.stringify([selectedVersionForAction.shapes || [], selectedVersionForAction.connections || []]));
+                      }
+                      setShowLoadConfirmModal(false);
+                      setShowSavedArchitectures(false);
+                    }}
+                    className="rounded-lg bg-blue-600 px-6 py-2 font-medium text-white transition-colors hover:bg-blue-700"
+                  >
+                    Load
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+      </AnimatePresence>
+    </>
+  );
+
+  if (studioProject) {
+    return (
+      <>
+        <IntelligentStudio
+          project={studioProject}
+          projectHref={studioProjectHref}
+          architectureName={currentArchitectureName}
+          view={studioView}
+          onViewChange={setStudioView}
+          contextTab={studioContextTab}
+          onContextChange={setStudioContextTab}
+          assistant={designerChat}
+          canvas={designerCanvas}
+          catalog={CLOUD_ICONS}
+          components={studioComponents}
+          selected={studioSelected}
+          connectionCount={connections.length}
+          hasPreview={Boolean(previewNodes)}
+          onAdd={(provider, service, category) => {
+            const id = 'studio-service-' + crypto.randomUUID();
+            const previous = shapes[shapes.length - 1];
+            const position = previous?.position ?? { x: previous?.x ?? 0, y: previous?.y ?? -128 };
+            setShapes(current => [...current, {
+              id,
+              type: 'cloud-icon',
+              x: position.x,
+              y: position.y + 128,
+              width: 176,
+              height: 72,
+              color: '#ffffff',
+              cloudIcon: { provider, name: service, category, path: getCloudServiceIconPath(provider, service) },
+            } as Shape]);
+            setSelectedShapes([id]);
+            setStudioContextTab('inspector');
+          }}
+          onConfigure={(id, configuration) => {
+            setShapes(previous => previous.map(shape => {
+              if (shape.id !== id) return shape;
+              if (shape.position && shape.data) {
+                return { ...shape, data: { ...shape.data, configuration } };
+              }
+              return { ...shape, nodeData: { ...shape.nodeData, configuration } };
+            }));
+          }}
+          onAsk={askStudioCasper}
+          onReview={() => {
+            if (studioView === 'canvas') setStudioView('split');
+            setStudioReview(previous => previous + 1);
+          }}
+          onUndo={handleUndo}
+          canUndo={canUndo}
+          onFit={() => setStudioFit(previous => previous + 1)}
+          onOpen={() => { void fetchArchitectures(); setShowSavedArchitectures(true); }}
+          onSave={saveDesignerArchitecture}
+          saveStatus={currentArchitectureId && studioSavedSnapshot === JSON.stringify([shapes, connections]) ? 'Saved' : 'Draft'}
+          saving={isSaving}
+        />
+        {architectureDialogs}
+      </>
+    );
+  }
+
   return (
     <div
       className="flex h-screen overflow-hidden bg-gradient-to-br from-slate-50 via-white to-purple-50/30"
@@ -5580,12 +6728,12 @@ function MiroStyleWhiteboardContent() {
           >
             <Image
               src="/Diana.png"
-              alt="Diana"
+              alt="Casper"
               width={20}
               height={20}
               className="w-5 h-5 rounded-full object-cover"
             />
-            Diana
+            Casper
           </button>
           <button
             onClick={() => {
@@ -5884,8 +7032,8 @@ function MiroStyleWhiteboardContent() {
                           setSelectedColor(newColor);
                           // Update ReactFlow shape fill color - use timestamp to force re-render
                           if (selectedShapes.length > 0) {
-                            setReactFlowShapeStyle(prev => ({ 
-                              ...prev, 
+                            setReactFlowShapeStyle(prev => ({
+                              ...prev,
                               fill: newColor,
                               _ts: Date.now() // Force update
                             } as any));
@@ -5920,8 +7068,8 @@ function MiroStyleWhiteboardContent() {
                           setSelectedBorderColor(newColor);
                           // Update ReactFlow shape border color - use timestamp to force re-render
                           if (selectedShapes.length > 0) {
-                            setReactFlowShapeStyle(prev => ({ 
-                              ...prev, 
+                            setReactFlowShapeStyle(prev => ({
+                              ...prev,
                               stroke: newColor,
                               _ts: Date.now() // Force update
                             } as any));
@@ -6332,59 +7480,13 @@ function MiroStyleWhiteboardContent() {
 
           {/* Save Button - Creates new version in current architecture's history */}
           <button
-            onClick={async () => {
-              if (!userEmail) {
-                alert("Please log in to save architectures");
-                return;
-              }
-              if (!currentArchitectureId) {
-                // First save - show modal to get name
-                setSaveNameInput(
-                  `Architecture ${new Date().toLocaleDateString()}`
-                );
-                setShowSaveModal(true);
-              } else {
-                // Already has a name - save directly to database
-                setIsSaving(true);
-                setSaveSuccess(false);
-                try {
-                  const reactFlowNodes = reactFlowDataRef.current.nodes || [];
-                  const reactFlowNodeIds = new Set(reactFlowNodes.map((n: any) => n.id));
-                  const nonReactFlowShapes = shapes.filter(s => !reactFlowNodeIds.has(s.id));
-                  const allShapesToSave = [...reactFlowNodes, ...nonReactFlowShapes];
-                  const edgesToSave = reactFlowDataRef.current.edges?.length > 0
-                    ? reactFlowDataRef.current.edges
-                    : connections;
-
-                  await updateArchitecture(currentArchitectureId, { shapes: allShapesToSave, connections: edgesToSave }, true);
-                  console.log("✅ Architecture saved to database");
-                  window.dispatchEvent(new Event('architectures-updated'));
-                  try {
-                    const versions = await getVersions(currentArchitectureId);
-                    setLoadedVersions(prev => ({
-                      ...prev,
-                      [currentArchitectureId]: versions,
-                    }));
-                  } catch (e) {
-                    console.warn('Failed to refresh versions after save', e);
-                  }
-                  setSaveSuccess(true);
-                  // Reset success indicator after 2 seconds
-                  setTimeout(() => setSaveSuccess(false), 2000);
-                } catch (err) {
-                  console.error("Failed to save:", err);
-                  alert("Failed to save architecture");
-                } finally {
-                  setIsSaving(false);
-                }
-              }
-            }}
+            onClick={saveDesignerArchitecture}
             disabled={isSaving}
             className={`flex items-center gap-2 rounded-lg px-5 py-2 text-white shadow-sm transition-all duration-200 hover:shadow-md ${
-              saveSuccess 
-                ? 'bg-emerald-600 hover:bg-emerald-700' 
-                : isSaving 
-                  ? 'bg-slate-600 cursor-wait' 
+              saveSuccess
+                ? 'bg-emerald-600 hover:bg-emerald-700'
+                : isSaving
+                  ? 'bg-slate-600 cursor-wait'
                   : 'bg-slate-800 hover:bg-slate-900'
             }`}
             title="Save your cloud architecture design"
@@ -6680,7 +7782,7 @@ function MiroStyleWhiteboardContent() {
       )}
 
       {/* Main Canvas - ReactFlow (shrinks to 70% when config panel is open) */}
-      <div 
+      <div
         className="relative overflow-hidden transition-all duration-300 ease-in-out"
         style={{
           flex: serviceConfigPanel.isOpen ? '0 0 70%' : '1 1 auto',
@@ -6689,246 +7791,13 @@ function MiroStyleWhiteboardContent() {
           backgroundSize: "20px 20px",
         }}
       >
-        <ReactFlowDesignerCanvas
-          key={canvasResetKey}
-          initialNodes={[
-            ...shapes
-              .filter(s => s.type === 'cloud-icon' && s.cloudIcon)
-              .map(s => ({
-                id: s.id,
-                type: 'designerService',
-                position: { x: s.x, y: s.y },
-                data: {
-                  label: s.cloudIcon?.name?.replace(/_/g, ' ') || s.text || 'Service',
-                  serviceKey: s.cloudIcon?.name || 'cloud_generic',
-                  category: s.cloudIcon?.category || 'General',
-                  provider: s.cloudIcon?.provider || 'gcp',
-                  iconPath: s.cloudIcon?.path || '/logo-cloud/gcp_svg/cloud_generic.svg',
-                },
-              })),
-            ...(shapes as any[])
-              .filter(s => s.type === 'phase-header' || s.isPhaseHeader)
-              .map(phaseHeaderToNode),
-          ] as any}
-          initialEdges={connections.map((c: any) => {
-            if (c && (c.source || c.target)) {
-              return {
-                id: c.id,
-                source: c.source,
-                target: c.target,
-                sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
-                targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
-                type: c.rfType || c.type || 'custom',
-                style: typeof c.style === 'object' ? c.style : undefined,
-                markerEnd: c.markerEnd || undefined,
-                markerStart: c.markerStart || undefined,
-                animated: c.animated || false,
-                data: c.data || { label: c.label || '' },
-              };
-            }
-            return {
-              id: c.id,
-              source: c.from,
-              target: c.to,
-              sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
-              targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
-              type: 'custom',
-              data: { label: c.label || '' },
-            };
-          }) as any}
-          onNodesChange={(newNodes: any) => {
-            // Sync ReactFlow nodes back to shapes - both update existing AND add new
-            setShapes(prev => {
-              const prevIds = new Set(prev.map(s => s.id));
-              const nodeMap = new Map(newNodes.map((n: any) => [n.id, n]));
-              
-              // Update existing shapes
-              const updated = prev.map(shape => {
-                const node = nodeMap.get(shape.id) as any;
-                if (node && shape.type === 'cloud-icon') {
-                  return {
-                    ...shape,
-                    x: node.position?.x ?? shape.x,
-                    y: node.position?.y ?? shape.y,
-                  };
-                }
-                return shape;
-              });
-              
-              // Add new nodes that don't exist in shapes yet (from ReactFlow drag-drop)
-              const newShapes: Shape[] = [];
-              for (const node of newNodes) {
-                if (!prevIds.has(node.id) && node.type === 'designerService' && node.data) {
-                  const newShape: Shape = {
-                    id: node.id,
-                    type: 'cloud-icon',
-                    x: node.position?.x ?? 100,
-                    y: node.position?.y ?? 100,
-                    width: node.width || 120,
-                    height: node.height || 120,
-                    color: '#FFFFFF',
-                    cloudIcon: {
-                      provider: node.data.provider || 'gcp',
-                      name: node.data.serviceKey || node.data.label || 'Service',
-                      path: node.data.iconPath || `/logo-cloud/gcp_svg/${node.data.serviceKey || 'cloud_generic'}.svg`,
-                      category: node.data.category,
-                    },
-                    nodeData: node.data,
-                    borderWidth: 0,
-                    fillOpacity: 0,
-                  };
-                  newShapes.push(newShape);
-                }
-              }
-              
-              return [...updated, ...newShapes];
-            });
-          }}
-          onEdgesChange={(newEdges: any) => {
-            // Sync ReactFlow edges back to connections
-            setConnections(
-              newEdges.map((e: any) => ({
-                id: String(e.id),
-                from: String(e.source || ''),
-                to: String(e.target || ''),
-                source: String(e.source || ''),
-                target: String(e.target || ''),
-                sourceHandle: e.sourceHandle ?? null,
-                targetHandle: e.targetHandle ?? null,
-                rfType: String(e.type || 'custom'),
-                type: 'elbow' as const,
-                style: (e.style && typeof e.style === 'object') ? e.style : (e.style || 'solid'),
-                color: (e.style && typeof e.style === 'object' && e.style.stroke) ? e.style.stroke : '#3B82F6',
-                label: e.data?.label || '',
-                markerEnd: e.markerEnd || undefined,
-                markerStart: e.markerStart || undefined,
-                animated: e.animated || false,
-                data: e.data || { label: e.data?.label || '' },
-              }))
-            );
-          }}
-          onSave={(nodes: any, edges: any) => {
-            // Store current ReactFlow data in ref for saving
-            reactFlowDataRef.current = { nodes, edges };
-          }}
-          onEdgeSelect={(edgeId: string | null) => {
-            setSelectedConnection(edgeId);
-          }}
-          onNodeSelect={(nodeId: string | null) => {
-            if (nodeId) {
-              setSelectedShapes([nodeId]);
-            } else {
-              setSelectedShapes([]);
-            }
-          }}
-          externalNodes={[
-            // Handle ReactFlow nodes loaded from DB (already in correct format)
-            ...(shapes as any[])
-              .filter(s => s.type === 'designerService' || s.type === 'shape' || s.type === 'shapeNode' || s.type === 'textNode' || s.type === 'text')
-              .filter(s => s.position && s.data) // Must have ReactFlow structure
-              .map(s => s), // Pass through as-is
-            // Cloud service icons (old format)
-            ...shapes
-              .filter(s => s.type === 'cloud-icon' && s.cloudIcon && !s.position)
-              .map(s => ({
-                id: s.id,
-                type: 'designerService',
-                position: { x: s.x, y: s.y },
-                data: {
-                  label: s.cloudIcon?.name?.replace(/_/g, ' ') || s.text || 'Service',
-                  serviceKey: s.cloudIcon?.name || 'cloud_generic',
-                  category: s.cloudIcon?.category || 'General',
-                  provider: s.cloudIcon?.provider || 'gcp',
-                  iconPath: s.cloudIcon?.path || '/logo-cloud/gcp_svg/cloud_generic.svg',
-                  backgroundColor: s.color,
-                  borderColor: s.borderColor,
-                  borderWidth: s.borderWidth,
-                  fillOpacity: s.fillOpacity,
-                  width: s.width,
-                  height: s.height,
-                },
-              })),
-            // Regular shapes (old format - rectangle, circle, triangle, diamond, etc.)
-            ...(shapes as any[])
-              .filter(s => s.type !== 'cloud-icon' && s.type !== 'text' && s.type !== 'pen' && s.type !== 'sticky' && s.type !== 'designerService' && s.type !== 'shape' && s.type !== 'shapeNode' && s.type !== 'phase-header' && !s.isPhaseHeader && !s.position)
-              .map(s => ({
-                id: s.id,
-                type: 'shape',
-                position: { x: s.x, y: s.y },
-                data: {
-                  label: s.text || '',
-                  shapeType: s.specificShapeId || s.type,
-                  fill: s.color,
-                  stroke: s.borderColor || '#3B82F6',
-                  strokeWidth: s.borderWidth || 2,
-                  fillOpacity: s.fillOpacity !== undefined ? s.fillOpacity : 1,
-                  width: s.width,
-                  height: s.height,
-                },
-              })),
-            // Phase header labels (tiered-phase layout)
-            ...(shapes as any[])
-              .filter(s => s.type === 'phase-header' || s.isPhaseHeader)
-              .map(phaseHeaderToNode),
-          ] as any}
-          externalEdges={connections.map((c: any) => {
-            const normalizeEdgeStyle = (raw: any): Record<string, any> => {
-              if (!raw) return {};
-              if (typeof raw === 'object') return raw;
-              if (typeof raw !== 'string') return {};
-              const s = raw;
-              if (s === 'dashed') return { strokeDasharray: '8 4' };
-              if (s === 'dotted') return { strokeDasharray: '3 3' };
-              if (s === 'dash-dot') return { strokeDasharray: '8 3 2 3' };
-              if (s === 'dash-dot-dot') return { strokeDasharray: '8 3 2 3 2 3' };
-              if (s === 'long-dash') return { strokeDasharray: '12 6' };
-              return {};
-            };
+      {designerCanvas}
 
-            if (c && (c.source || c.target)) {
-              return {
-                ...c,
-                type: c.rfType || c.type || 'step',
-                sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
-                targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
-                style: normalizeEdgeStyle(c.style),
-                markerEnd: c.markerEnd || undefined,
-                animated: c.animated || false,
-                data: c.data || { label: c.label || '' },
-              };
-            }
-            return {
-              id: c.id,
-              source: c.from,
-              target: c.to,
-              sourceHandle: normalizeEdgeHandle(c.sourceHandle, 'source'),
-              targetHandle: normalizeEdgeHandle(c.targetHandle, 'target'),
-              type: c.rfType || c.type || 'step',
-              style: normalizeEdgeStyle(c.style),
-              markerEnd: c.markerEnd || undefined,
-              animated: c.animated || false,
-              data: c.data || { 
-                label: c.label || '',
-                strokeColor: typeof c.style === 'object' ? c.style?.stroke : undefined,
-                strokeWidth: typeof c.style === 'object' ? c.style?.strokeWidth : undefined,
-                strokeStyle: typeof c.style === 'object' && c.style?.strokeDasharray === '8 4' ? 'dashed' : typeof c.style === 'object' && c.style?.strokeDasharray === '3 3' ? 'dotted' : 'solid',
-              },
-            };
-          }) as any}
-          previewNodes={previewNodes as any}
-          previewEdges={previewEdges as any}
-          selectedEdgeStyle={reactFlowEdgeStyle}
-          selectedShapeStyle={reactFlowShapeStyle}
-          selectedTool={selectedTool}
-          onToolChange={(tool) => setSelectedTool(tool ?? 'select')}
-          onOpenServiceConfig={handleOpenServiceConfig}
-          architectureId={currentArchitectureId ? String(currentArchitectureId) : `session-${typeof window !== 'undefined' ? (window as any).__pisalesSessionId || ((window as any).__pisalesSessionId = Date.now()) : 'default'}`}
-        />
       </div>
 
       {/* Service Configuration Side Panel (30% width when open) */}
       {serviceConfigPanel.isOpen && (
-        <div 
+        <div
           className="h-full transition-all duration-300 ease-in-out"
           style={{ width: '30%', minWidth: '400px', maxWidth: '500px' }}
         >
@@ -7725,7 +8594,7 @@ function MiroStyleWhiteboardContent() {
                         >
                           {/* Category Badge at TOP - Diana style */}
                           {shape.cloudIcon.category && (
-                            <span 
+                            <span
                               className="absolute -top-3 left-1/2 -translate-x-1/2 text-[10px] px-2 py-0.5 rounded-full border whitespace-nowrap font-medium"
                               style={{
                                 backgroundColor: getCategoryBgColor(String(shape.cloudIcon.category || 'General')),
@@ -7839,10 +8708,10 @@ function MiroStyleWhiteboardContent() {
 
                           {/* Cost Tier Indicator - Diana style */}
                           {shape.cloudIcon.costTier && (
-                            <div 
+                            <div
                               className="absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold shadow-sm text-white"
-                              style={{ 
-                                backgroundColor: 
+                              style={{
+                                backgroundColor:
                                   shape.cloudIcon.costTier === 'high' ? '#EF4444' :
                                   shape.cloudIcon.costTier === 'medium' ? '#F59E0B' :
                                   shape.cloudIcon.costTier === 'low' ? '#10B981' : '#6B7280'
@@ -7897,7 +8766,7 @@ function MiroStyleWhiteboardContent() {
                           )}
 
                           {/* Info Button - Diana style */}
-                          <div 
+                          <div
                             className="absolute bottom-2 right-2 w-5 h-5 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 hover:text-blue-500 cursor-pointer transition-colors"
                             title={shape.cloudIcon.metadata?.description || `${shape.cloudIcon.name} - ${shape.cloudIcon.category}`}
                           >
@@ -8910,683 +9779,7 @@ function MiroStyleWhiteboardContent() {
         )}
       </AnimatePresence>
 
-      {/* Saved Architectures Modal */}
-      <AnimatePresence>
-        {showSavedArchitectures && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-            onClick={() => setShowSavedArchitectures(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="max-h-[80vh] w-full max-w-2xl overflow-hidden rounded-xl bg-white shadow-2xl"
-              onClick={e => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between border-b border-gray-200 p-6">
-                <h2 className="text-xl font-bold text-gray-800">
-                  My Architectures
-                </h2>
-                <button
-                  onClick={() => setShowSavedArchitectures(false)}
-                  className="rounded-lg p-2 transition-colors hover:bg-gray-100"
-                >
-                  <svg
-                    className="h-5 w-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
-              <div className="max-h-[60vh] overflow-y-auto p-6">
-                {!userEmail ? (
-                  <div className="py-12 text-center text-gray-500">
-                    <svg
-                      className="mx-auto mb-4 h-16 w-16 text-gray-300"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                      />
-                    </svg>
-                    <p className="text-lg font-medium">Please log in</p>
-                    <p className="mt-2 text-sm">
-                      Log in to save and view your architectures
-                    </p>
-                  </div>
-                ) : archLoading ? (
-                  <div className="py-12 text-center text-gray-500">
-                    <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-blue-500 border-t-transparent"></div>
-                    <p>Loading architectures...</p>
-                  </div>
-                ) : dbArchitectures.length === 0 ? (
-                  <div className="py-12 text-center text-gray-500">
-                    <svg
-                      className="mx-auto mb-4 h-16 w-16 text-gray-300"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-                      />
-                    </svg>
-                    <p className="text-lg font-medium">
-                      No saved architectures yet
-                    </p>
-                    <p className="mt-2 text-sm">
-                      Create an architecture and click Save to store it here
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {dbArchitectures.map((arch: any) => (
-                      <details
-                        key={arch.id}
-                        className="group"
-                        onToggle={async e => {
-                          // Load versions when expanding
-                          if ((e.currentTarget as HTMLDetailsElement).open && !loadedVersions[arch.id]) {
-                            const versions = await getVersions(arch.id);
-                            setLoadedVersions(prev => ({
-                              ...prev,
-                              [arch.id]: versions,
-                            }));
-                          }
-                        }}
-                      >
-                        <summary className="cursor-pointer list-none rounded-lg border border-gray-200 p-4 transition-all hover:border-blue-300 hover:bg-blue-50/50">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                              <svg
-                                className="h-4 w-4 text-gray-400 transition-transform group-open:rotate-90"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M9 5l7 7-7 7"
-                                />
-                              </svg>
-                              <div>
-                                <h3 className="font-semibold text-gray-800">
-                                  {arch.name}
-                                </h3>
-                                <p className="text-sm text-gray-500">
-                                  {new Date(arch.updated_at).toLocaleString()} •{" "}
-                                  {arch.shapes?.length || 0} components •{" "}
-                                  {arch.version_count || 1} version(s)
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              {/* Rename button */}
-                              <button
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  e.preventDefault();
-                                  setSelectedArchForAction(arch);
-                                  setRenameInput(arch.name);
-                                  setShowRenameArchModal(true);
-                                }}
-                                className="rounded-lg p-2 text-blue-500 transition-colors hover:bg-blue-100"
-                                title="Rename architecture"
-                              >
-                                <svg
-                                  className="h-4 w-4"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                                  />
-                                </svg>
-                              </button>
-                              {/* Delete button */}
-                              <button
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  e.preventDefault();
-                                  setSelectedArchForAction(arch);
-                                  setShowDeleteArchModal(true);
-                                }}
-                                className="rounded-lg p-2 text-red-500 transition-colors hover:bg-red-100"
-                                title="Delete architecture"
-                              >
-                                <svg
-                                  className="h-4 w-4"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                  />
-                                </svg>
-                              </button>
-                            </div>
-                          </div>
-                        </summary>
-                        <div className="mt-2 ml-7 space-y-2 pb-2">
-                          {/* Latest version (current state) */}
-                          <div
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                            className="cursor-pointer rounded-lg border border-blue-200 bg-blue-50 p-3 transition-colors hover:bg-blue-100"
-                            onClick={() => {
-                              setSelectedArchForAction(arch);
-                              setSelectedVersionForAction({
-                                shapes: arch.shapes,
-                                connections: arch.connections,
-                                isLatest: true,
-                              });
-                              setShowLoadConfirmModal(true);
-                            }}
-                          >
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <span className="text-sm font-medium text-blue-700">
-                                  Latest
-                                </span>
-                                <p className="text-xs text-blue-600">
-                                  {new Date(arch.timestamp).toLocaleString()}
-                                </p>
-                              </div>
-                              <span className="rounded bg-blue-200 px-2 py-1 text-xs text-blue-800">
-                                Current
-                              </span>
-                            </div>
-                          </div>
-                          {/* Previous versions */}
-                          {loadedVersions[arch.id]?.length > 0 ? (
-                            loadedVersions[arch.id].map((version: any, idx: number) => (
-                              <div
-                                key={version.id || idx}
-                                className="rounded-lg border border-gray-200 bg-gray-50 p-3 transition-colors hover:bg-gray-100"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
-                                    className="flex-1 cursor-pointer"
-                                    onClick={() => {
-                                      setSelectedArchForAction(arch);
-                                      setSelectedVersionForAction({
-                                        ...version,
-                                        isLatest: false,
-                                      });
-                                      setShowLoadConfirmModal(true);
-                                    }}
-                                  >
-                                    <span className="text-sm font-medium text-gray-700">
-                                      Version {loadedVersions[arch.id].length - idx}
-                                    </span>
-                                    <p className="text-xs text-gray-500">
-                                      {new Date(
-                                        version.created_at
-                                      ).toLocaleString()}
-                                    </p>
-                                  </div>
-                                  <div className="flex items-center gap-1">
-                                    <span className="mr-2 text-xs text-gray-500">
-                                      {version.shapes?.length || 0} components
-                                    </span>
-                                    {/* Delete version button */}
-                                    <button
-                                      onClick={e => {
-                                        e.stopPropagation();
-                                        setSelectedArchForAction(arch);
-                                        setSelectedVersionForAction({
-                                          ...version,
-                                          idx: idx,
-                                        });
-                                        setShowDeleteVersionModal(true);
-                                      }}
-                                      className="rounded p-1 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                                      title="Delete this version"
-                                    >
-                                      <svg
-                                        className="h-3 w-3"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        viewBox="0 0 24 24"
-                                      >
-                                        <path
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                          strokeWidth={2}
-                                          d="M6 18L18 6M6 6l12 12"
-                                        />
-                                      </svg>
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-xs text-gray-400 italic">Click to load version history...</p>
-                          )}
-                        </div>
-                      </details>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Save Architecture Modal */}
-      <AnimatePresence>
-        {showSaveModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-            onClick={() => setShowSaveModal(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
-              onClick={e => e.stopPropagation()}
-            >
-              <h2 className="mb-4 text-xl font-bold text-gray-800">
-                Save Architecture
-              </h2>
-              <p className="mb-4 text-gray-600">
-                Enter a name for your architecture:
-              </p>
-              <input
-                type="text"
-                value={saveNameInput}
-                onChange={e => setSaveNameInput(e.target.value)}
-                className="mb-6 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                placeholder="Architecture name..."
-                autoFocus
-                onKeyDown={async e => {
-                  if (e.key === "Enter" && saveNameInput.trim() && userEmail) {
-                    try {
-                      // Merge ALL canvas elements:
-                      const reactFlowNodes = reactFlowDataRef.current.nodes || [];
-                      const reactFlowNodeIds = new Set(reactFlowNodes.map((n: any) => n.id));
-                      const nonReactFlowShapes = shapes.filter(s => !reactFlowNodeIds.has(s.id));
-                      const allShapesToSave = [...reactFlowNodes, ...nonReactFlowShapes];
-                      const edgesToSave = reactFlowDataRef.current.edges?.length > 0 
-                        ? reactFlowDataRef.current.edges 
-                        : connections;
-                      
-                      const arch = await createArchitecture(
-                        saveNameInput.trim(),
-                        allShapesToSave,
-                        edgesToSave
-                      );
-                      setCurrentArchitectureId(arch.id);
-                      setCurrentArchitectureName(saveNameInput.trim());
-                      window.dispatchEvent(new Event('architectures-updated'));
-                      setShowSaveModal(false);
-                      setSaveNameInput("");
-                    } catch (err) {
-                      console.error("Failed to save:", err);
-                      alert("Failed to save architecture");
-                    }
-                  }
-                }}
-              />
-              <div className="flex justify-end gap-3">
-                <button
-                  onClick={() => {
-                    setShowSaveModal(false);
-                    setSaveNameInput("");
-                  }}
-                  className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    if (!saveNameInput.trim() || !userEmail) return;
-
-                    try {
-                      // Merge ALL canvas elements:
-                      // 1. ReactFlow nodes (services, shapes in ReactFlow)
-                      // 2. Non-ReactFlow shapes (pen, text, sticky, etc. rendered separately)
-                      const reactFlowNodes = reactFlowDataRef.current.nodes || [];
-                      const reactFlowNodeIds = new Set(reactFlowNodes.map((n: any) => n.id));
-                      
-                      // Get shapes that are NOT in ReactFlow (pen drawings, text, sticky, etc.)
-                      const nonReactFlowShapes = shapes.filter(s => !reactFlowNodeIds.has(s.id));
-                      
-                      // Combine both: ReactFlow nodes + non-ReactFlow shapes
-                      const allShapesToSave = [...reactFlowNodes, ...nonReactFlowShapes];
-                      
-                      // For edges: use ReactFlow edges if available, else connections
-                      const edgesToSave = reactFlowDataRef.current.edges?.length > 0 
-                        ? reactFlowDataRef.current.edges 
-                        : connections;
-                      
-                      const arch = await createArchitecture(
-                        saveNameInput.trim(),
-                        allShapesToSave,
-                        edgesToSave
-                      );
-                      setCurrentArchitectureId(arch.id);
-                      setCurrentArchitectureName(saveNameInput.trim());
-                      window.dispatchEvent(new Event('architectures-updated'));
-                      setShowSaveModal(false);
-                      setSaveNameInput("");
-                    } catch (err) {
-                      console.error("Failed to save:", err);
-                      alert("Failed to save architecture");
-                    }
-                  }}
-                  className="rounded-lg bg-blue-600 px-6 py-2 font-medium text-white transition-colors hover:bg-blue-700"
-                >
-                  Save
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Delete Architecture Modal */}
-      <AnimatePresence>
-        {showDeleteArchModal && selectedArchForAction && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
-            onClick={() => setShowDeleteArchModal(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
-              onClick={e => e.stopPropagation()}
-            >
-              <div className="mb-4 flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
-                  <svg
-                    className="h-6 w-6 text-red-600"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-gray-800">
-                    Delete Architecture
-                  </h2>
-                  <p className="text-sm text-gray-500">This cannot be undone</p>
-                </div>
-              </div>
-              <p className="mb-6 text-gray-600">
-                Are you sure you want to delete{" "}
-                <strong>"{selectedArchForAction.name}"</strong> and all its
-                versions?
-              </p>
-              <div className="flex justify-end gap-3">
-                <button
-                  onClick={() => setShowDeleteArchModal(false)}
-                  className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    try {
-                      await deleteArchitecture(selectedArchForAction.id);
-                      setShowDeleteArchModal(false);
-                      await fetchArchitectures();
-                    } catch (err) {
-                      console.error("Failed to delete:", err);
-                      alert("Failed to delete architecture");
-                    }
-                  }}
-                  className="rounded-lg bg-red-600 px-6 py-2 font-medium text-white transition-colors hover:bg-red-700"
-                >
-                  Delete
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Rename Architecture Modal */}
-      <AnimatePresence>
-        {showRenameArchModal && selectedArchForAction && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
-            onClick={() => setShowRenameArchModal(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
-              onClick={e => e.stopPropagation()}
-            >
-              <h2 className="mb-4 text-xl font-bold text-gray-800">
-                Rename Architecture
-              </h2>
-              <input
-                type="text"
-                value={renameInput}
-                onChange={e => setRenameInput(e.target.value)}
-                className="mb-6 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                autoFocus
-                onKeyDown={async e => {
-                  if (e.key === "Enter" && renameInput.trim()) {
-                    try {
-                      await updateArchitecture(
-                        selectedArchForAction.id,
-                        { name: renameInput.trim() },
-                        false
-                      );
-                      setShowRenameArchModal(false);
-                      await fetchArchitectures();
-                    } catch (err) {
-                      console.error("Failed to rename:", err);
-                    }
-                  }
-                }}
-              />
-              <div className="flex justify-end gap-3">
-                <button
-                  onClick={() => setShowRenameArchModal(false)}
-                  className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    if (!renameInput.trim()) return;
-                    try {
-                      await updateArchitecture(
-                        selectedArchForAction.id,
-                        { name: renameInput.trim() },
-                        false
-                      );
-                      setShowRenameArchModal(false);
-                      await fetchArchitectures();
-                    } catch (err) {
-                      console.error("Failed to rename:", err);
-                    }
-                  }}
-                  className="rounded-lg bg-blue-600 px-6 py-2 font-medium text-white transition-colors hover:bg-blue-700"
-                >
-                  Rename
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Delete Version Modal */}
-      <AnimatePresence>
-        {showDeleteVersionModal &&
-          selectedArchForAction &&
-          selectedVersionForAction && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
-              onClick={() => setShowDeleteVersionModal(false)}
-            >
-              <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
-                onClick={e => e.stopPropagation()}
-              >
-                <h2 className="mb-2 text-xl font-bold text-gray-800">
-                  Delete Version
-                </h2>
-                <p className="mb-6 text-gray-600">
-                  Delete this version from "{selectedArchForAction.name}"?
-                </p>
-                <div className="flex justify-end gap-3">
-                  <button
-                    onClick={() => setShowDeleteVersionModal(false)}
-                    className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={async () => {
-                      try {
-                        await deleteVersion(selectedVersionForAction.id);
-                        setShowDeleteVersionModal(false);
-                        // Refresh versions
-                        const versions = await getVersions(
-                          selectedArchForAction.id
-                        );
-                        setLoadedVersions(prev => ({
-                          ...prev,
-                          [selectedArchForAction.id]: versions,
-                        }));
-                      } catch (err) {
-                        console.error("Failed to delete version:", err);
-                        alert("Failed to delete version");
-                      }
-                    }}
-                    className="rounded-lg bg-red-600 px-6 py-2 font-medium text-white transition-colors hover:bg-red-700"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-      </AnimatePresence>
-
-      {/* Load Confirmation Modal */}
-      <AnimatePresence>
-        {showLoadConfirmModal &&
-          selectedArchForAction &&
-          selectedVersionForAction && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50"
-              onClick={() => setShowLoadConfirmModal(false)}
-            >
-              <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
-                onClick={e => e.stopPropagation()}
-              >
-                <h2 className="mb-2 text-xl font-bold text-gray-800">
-                  Load Architecture
-                </h2>
-                <p className="mb-6 text-gray-600">
-                  Load "{selectedArchForAction.name}"? This will replace your
-                  current canvas.
-                </p>
-                <div className="flex justify-end gap-3">
-                  <button
-                    onClick={() => setShowLoadConfirmModal(false)}
-                    className="rounded-lg px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => {
-                      setCanvasResetKey(k => k + 1);
-                      reactFlowDataRef.current = { nodes: [], edges: [] };
-                      setSelectedShapes([]);
-                      setSelectedConnection(null);
-                      setShapes(selectedVersionForAction.shapes || []);
-                      setConnections(selectedVersionForAction.connections || []);
-                      setCurrentArchitectureId(selectedArchForAction.id);
-                      setCurrentArchitectureName(selectedArchForAction.name);
-                      setShowLoadConfirmModal(false);
-                      setShowSavedArchitectures(false);
-                    }}
-                    className="rounded-lg bg-blue-600 px-6 py-2 font-medium text-white transition-colors hover:bg-blue-700"
-                  >
-                    Load
-                  </button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-      </AnimatePresence>
+      {architectureDialogs}
 
       {/* Clear All Confirmation Modal */}
       <AnimatePresence>
@@ -9661,84 +9854,8 @@ function MiroStyleWhiteboardContent() {
       </AnimatePresence>
 
       {/* Diana AI Assistant */}
-      <DianaDesignerChat
-        currentArchitecture={{
-          shapes,
-          connections
-        }}
-        onArchitectureUpdate={(newShapes, newConnections) => {
-          setShapes(newShapes);
-          setConnections(newConnections);
-          setPreviewNodes(null);
-          setPreviewEdges(null);
-        }}
-        onPreviewUpdate={(pShapes, pConnections) => {
-          // Convert shapes/connections from Diana shadow layout into ReactFlow preview nodes/edges
-          if (!pShapes || !pConnections) {
-            setPreviewNodes(null);
-            setPreviewEdges(null);
-            return;
-          }
-          const nodes = [
-            ...(pShapes as any[])
-              .filter(s => s.type === 'cloud-icon' && s.cloudIcon)
-              .map(s => ({
-                id: s.id,
-                type: 'designerService',
-                position: { x: s.x, y: s.y },
-                data: {
-                  label: s.cloudIcon?.name?.replace(/_/g, ' ') || s.text || 'Service',
-                  serviceKey: s.cloudIcon?.name || 'cloud_generic',
-                  category: s.cloudIcon?.category || 'General',
-                  provider: s.cloudIcon?.provider || 'gcp',
-                  iconPath: s.cloudIcon?.path || '/logo-cloud/gcp_svg/cloud_generic.svg',
-                  width: s.width,
-                  height: s.height,
-                  _changeType: s._changeType || 'added',
-                },
-                width: s.width,
-                height: s.height,
-              })),
-            ...(pShapes as any[])
-              .filter(s => s.type === 'phase-header' || s.isPhaseHeader)
-              .map(phaseHeaderToNode),
-          ];
+      {designerChat}
 
-          // Preserve Diana's rich per-connection styling (color, width, dash,
-          // animation, routing handles) so the preview looks like the real diagram.
-          const edges = (pConnections as any[]).map(c => {
-            const dash = c.style?.strokeDasharray;
-            const strokeStyle = (dash && String(dash) !== '0' && String(dash) !== 'none')
-              ? (String(dash).startsWith('2') || String(dash).startsWith('3') ? 'dotted' : 'dashed')
-              : 'solid';
-            return {
-              id: c.id,
-              source: c.from,
-              target: c.to,
-              sourceHandle: c.sourceHandle,
-              targetHandle: c.targetHandle,
-              type: c.type || 'custom',
-              animated: c.animated || false,
-              label: c.label || '',
-              style: c.style || {},
-              data: {
-                label: c.label || '',
-                strokeColor: c.style?.stroke,
-                strokeWidth: c.style?.strokeWidth,
-                strokeStyle,
-                animated: c.animated || false,
-              },
-            };
-          });
-
-          setPreviewNodes(nodes as any);
-          setPreviewEdges(edges as any);
-        }}
-        analyzeRequest={dianaAnalyzeRequest}
-        onAnalyzeComplete={() => setDianaAnalyzeRequest(null)}
-        isOpen={isDianaPanelOpen}
-        onClose={() => setIsDianaPanelOpen(false)}
-      />
 
       {/* Scenario-Driven Architecture Panel */}
       <AnimatePresence>
@@ -9834,8 +9951,105 @@ function MiroStyleWhiteboardContent() {
 // When an architecture is handed over from the presales bot (?load=diana),
 // render the real presales canvas + Diana chat so it matches the presales view
 // exactly. Otherwise fall through to the freeform whiteboard (unchanged).
+function StudioProjectGate() {
+  const pathname = usePathname();
+  const { user } = useAuth();
+  const email = user?.email;
+  const enterprise = pathname.startsWith('/enterprise-platform');
+  const platform = enterprise ? 'enterprise_platform' : 'custom_platform';
+  const [project, setProject] = useState<StudioProject | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!email) return;
+    let controller: AbortController | undefined;
+    const loadProject = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      const projectId = Number(localStorage.getItem('selectedProjectId'));
+      if (!Number.isSafeInteger(projectId) || projectId <= 0) {
+        setProject(null);
+        return;
+      }
+      setProject(undefined);
+      const query = new URLSearchParams({ user_email: email, platform });
+      try {
+        const response = await fetch(`/api/projects/${projectId}?${query}`, { signal });
+        const result: StudioProject | null = response.ok ? await response.json() : null;
+        if (!signal.aborted) setProject(result);
+      } catch {
+        if (!signal.aborted) setProject(null);
+      }
+    };
+    const syncProject = (event: StorageEvent) => {
+      if (event.key === 'selectedProjectId') void loadProject();
+    };
+    void loadProject();
+    window.addEventListener('projectSelected', loadProject);
+    window.addEventListener('storage', syncProject);
+    return () => {
+      controller?.abort();
+      window.removeEventListener('projectSelected', loadProject);
+      window.removeEventListener('storage', syncProject);
+    };
+  }, [email, platform]);
+
+  if (project) return <MiroStyleWhiteboardContent key={`${platform}:${email}:${project.id}`} studioProject={project} />;
+  return (
+    <main className="grid min-h-dvh place-items-center bg-[#f7f8fa] p-5 text-[#20252d]">
+      {project === undefined ? (
+        <p role="status" className="text-sm text-slate-600">Opening Intelligent Studio…</p>
+      ) : (
+        <div className="max-w-sm text-center">
+          <h1 className="text-xl font-semibold">Select a project to open Intelligent Studio</h1>
+          <p className="mt-2 mb-4 text-sm text-slate-600">Choose a project to give Casper and the architecture canvas the same context.</p>
+          <Link className={studioButton} href={enterprise ? '/enterprise-platform' : '/platform'}>Go to organizations</Link>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function toStudioComponent(shape: Shape): StudioComponent {
+  const data = shape.position ? shape.data : shape.nodeData;
+  const serviceKey = data?.serviceKey || shape.cloudIcon?.name;
+  return {
+    id: shape.id,
+    name: data?.label ? (serviceKey ? formatStudioServiceName(String(data.label)) : String(data.label)) : shape.text || formatStudioServiceName(String(serviceKey || '')),
+    serviceKey,
+    provider: data?.provider || shape.cloudIcon?.provider,
+    category: data?.category || shape.cloudIcon?.category,
+    configuration: data?.configuration || data?.config,
+  };
+}
+
+function toCasperShape(shape: Shape): Shape {
+  const { position, data } = shape;
+  if (!position || !data?.serviceKey) return shape;
+  const provider = data.provider || 'gcp';
+  return {
+    id: shape.id,
+    type: 'cloud-icon',
+    text: data.label,
+    x: position.x,
+    y: position.y,
+    width: data.width || shape.width || 120,
+    height: data.height || shape.height || 120,
+    color: data.backgroundColor || '#ffffff',
+    cloudIcon: {
+      provider,
+      name: data.serviceKey,
+      path: data.iconPath || getCloudServiceIconPath(provider, data.serviceKey),
+      ...(data.category ? { category: data.category } : {}),
+    },
+    nodeData: data,
+  };
+}
+
 function DesignArchitectureRouteGate() {
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  if (pathname.endsWith('/intelligent-studio')) return <StudioProjectGate />;
   const dianaMode =
     searchParams.get("load") === "diana" || searchParams.get("diana") === "1";
   if (dianaMode) {
