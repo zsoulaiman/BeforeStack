@@ -66,14 +66,15 @@ import { edgeTypes } from './edgeTypes';
 // ============================================
 
 interface ServiceConfigContextType {
-  onOpenServiceConfig?: (info: {
+  studio?: boolean | undefined;
+  onOpenServiceConfig?: ((info: {
     serviceId: string;
     serviceKey: string;
     serviceName: string;
     provider?: 'gcp' | 'aws' | 'azure' | 'external';
     iconPath?: string;
     config?: Record<string, any>;
-  }) => void;
+  }) => void) | undefined;
 }
 
 const ServiceConfigContext = React.createContext<ServiceConfigContextType>({});
@@ -5295,7 +5296,7 @@ const DesignerServiceNode = ({ data, id, selected }: DesignerServiceNodeProps) =
   const [hoveredPort, setHoveredPort] = useState<string | null>(null);
   const [showConfigPopup, setShowConfigPopup] = useState(false);
   const { setNodes } = useReactFlow();
-  const { onOpenServiceConfig } = React.useContext(ServiceConfigContext);
+  const { onOpenServiceConfig, studio } = React.useContext(ServiceConfigContext);
   
   // Get rich metadata for cost and compliance badges
   const cloudMetadata = getCloudServiceMetadata(data.serviceKey, data.provider || 'gcp');
@@ -5328,7 +5329,7 @@ const DesignerServiceNode = ({ data, id, selected }: DesignerServiceNodeProps) =
   // Default size - increased for better text readability
   const nodeWidth = data.width || 120;
   const nodeHeight = data.height || 120;
-  const iconContainerSize = Math.min(nodeWidth, nodeHeight) * 0.5;
+  const iconContainerSize = studio ? Math.min(28, nodeHeight * 0.45) : Math.min(nodeWidth, nodeHeight) * 0.5;
   const iconSize = iconContainerSize;
   
   // Handle resize - update node dimensions in real-time for live preview
@@ -5402,7 +5403,7 @@ const DesignerServiceNode = ({ data, id, selected }: DesignerServiceNodeProps) =
       className={`
         relative flex flex-col items-center justify-center p-2 rounded-2xl 
         cursor-pointer group backdrop-blur-sm transition-all duration-200 ease-out
-        ${selected 
+        ${studio ? '!rounded-lg shadow-sm' : selected
           ? 'shadow-[0_0_0_2.5px_rgba(59,130,246,0.6),0_10px_25px_rgba(59,130,246,0.18)] scale-105 z-10' 
           : 'shadow-[0_2px_8px_rgba(0,0,0,0.06)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.1)] hover:scale-105'
         }
@@ -5412,15 +5413,15 @@ const DesignerServiceNode = ({ data, id, selected }: DesignerServiceNodeProps) =
         height: nodeHeight,
         minWidth: 60,
         minHeight: 60,
-        borderColor: selected ? '#3B82F6' : borderColorValue,
+        borderColor: studio ? (selected ? '#c74717' : '#c9d0d9') : (selected ? '#3B82F6' : borderColorValue),
         borderWidth: selected ? 2.5 : borderWidthValue,
         borderStyle: 'solid',
         opacity: opacityValue,
-        background: data.backgroundColor ? bgColor : accent.bg,
+        background: studio ? (selected ? '#fdf7f3' : '#ffffff') : (data.backgroundColor ? bgColor : accent.bg),
       }}
     >
       {/* Provider accent bar at top */}
-      <div className="absolute top-0 left-0 right-0 h-[3px] rounded-t-2xl" style={{ background: accent.border }} />
+      {!studio && <div className="absolute top-0 left-0 right-0 h-[3px] rounded-t-2xl" style={{ background: accent.border }} />}
       {/* Resize handles - only show when selected */}
       <NodeResizer
         isVisible={selected === true}
@@ -5529,15 +5530,15 @@ const DesignerServiceNode = ({ data, id, selected }: DesignerServiceNodeProps) =
         </div>
       )}
       {/* Provider micro-badge */}
-      <div 
+      {!studio && <div
         className="absolute bottom-1 right-1.5 px-1 py-0.5 rounded text-[7px] font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity"
         style={{ background: accent.badge, color: accent.text }}
       >
         {prov}
-      </div>
+      </div>}
 
       {/* Settings Button - Only visible when selected */}
-      {selected && (
+      {selected && !studio && (
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -6615,6 +6616,9 @@ interface ReactFlowDesignerCanvasProps {
   onOpenServiceConfig?: (info: ServiceConfigInfo) => void;
   snapToGrid?: boolean;
   architectureId?: string | null;
+  studio?: boolean | undefined;
+  fitRequest?: number;
+  onStudioEdit?: ((nodes: DesignerNode[], edges: DesignerEdge[]) => void) | undefined;
 }
 
 function ReactFlowDesignerCanvasInner({
@@ -6636,6 +6640,9 @@ function ReactFlowDesignerCanvasInner({
   onOpenServiceConfig,
   snapToGrid = false,
   architectureId,
+  studio,
+  fitRequest = 0,
+  onStudioEdit,
 }: ReactFlowDesignerCanvasProps) {
   // Internal fallback for selectedTool when parent doesn't manage it
   const [internalSelectedTool, setInternalSelectedTool] = useState<string | null>(null);
@@ -6654,6 +6661,55 @@ function ReactFlowDesignerCanvasInner({
   const reactFlowInstance = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const initializedRef = useRef(false);
+  const committedEdit = useRef(false);
+  const markStudioEdit = () => { if (studio) committedEdit.current = true; };
+  useEffect(() => {
+    if (!committedEdit.current) return;
+    committedEdit.current = false;
+    onStudioEdit?.(nodes, edges);
+  }, [nodes, edges, onStudioEdit]);
+
+  const lastFitRequest = useRef(0);
+  useEffect(() => {
+    if (!fitRequest || lastFitRequest.current === fitRequest) return;
+    const frame = requestAnimationFrame(() => {
+      lastFitRequest.current = fitRequest;
+      if (previewNodes?.length) {
+        const bounds = reactFlowInstance.getNodesBounds(previewNodes);
+        if (bounds.width && bounds.height) {
+          void reactFlowInstance.fitBounds(bounds, { padding: 0.3, duration: 180 });
+          return;
+        }
+      }
+      void reactFlowInstance.fitView({ padding: 0.25, maxZoom: 1.15, duration: 180 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [fitRequest, previewNodes, reactFlowInstance]);
+  useEffect(() => {
+    const wrapper = reactFlowWrapper.current;
+    if (!studio || !wrapper) return;
+
+    let previousWidth = 0;
+    let previousHeight = 0;
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (!width || !height) {
+        previousWidth = 0;
+        previousHeight = 0;
+        return;
+      }
+      if (Math.abs(width - previousWidth) < 64 && Math.abs(height - previousHeight) < 64) return;
+      previousWidth = width;
+      previousHeight = height;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { void reactFlowInstance.fitView({ padding: 0.25, maxZoom: 1.15 }); });
+    });
+    observer.observe(wrapper);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [studio, reactFlowInstance]);
+
   const [viewportState, setViewportState] = useState<{ x: number; y: number; zoom: number }>({ x: 0, y: 0, zoom: 1 });
 
   // Export Selection State
@@ -6666,10 +6722,10 @@ function ReactFlowDesignerCanvasInner({
 
   // Keep parent informed of current nodes/edges for saving (uses ref, no state loop)
   useEffect(() => {
-    if (onSave && (nodes.length > 0 || edges.length > 0)) {
+    if (onSave && (studio || nodes.length > 0 || edges.length > 0)) {
       onSave(nodes as DesignerNode[], edges as DesignerEdge[]);
     }
-  }, [nodes, edges, onSave]);
+  }, [nodes, edges, onSave, studio]);
 
   // Load initial data only once on mount
   useEffect(() => {
@@ -6844,7 +6900,7 @@ function ReactFlowDesignerCanvasInner({
 
     // Auto-focus: When Diana adds new services, fit view ONCE to show all nodes
     // Do NOT center on newest node afterward - that causes the canvas to jump away
-    if (newCount > prevCount && prevCount > 0) {
+    if (newCount > prevCount && (prevCount > 0 || studio)) {
       setTimeout(() => {
         reactFlowInstance.fitView({
           padding: 0.3,
@@ -7122,24 +7178,25 @@ function ReactFlowDesignerCanvasInner({
   // Handle new connections
   const onConnect = useCallback(
     (params: Connection) => {
-      const newEdge = {
+      const newEdge: DesignerEdge = {
         ...params,
         sourceHandle: params.sourceHandle ?? null,
         targetHandle: params.targetHandle ?? null,
         id: `${params.source}-${params.target}-${Date.now()}`,
         type: 'custom',
         animated: false,
-        style: { stroke: '#3B82F6', strokeWidth: 2.5 },
+        style: { stroke: studio ? '#8794a6' : '#3B82F6', strokeWidth: studio ? 1.5 : 2.5 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
           width: 20,
           height: 20,
-          color: '#3B82F6',
+          color: studio ? '#8794a6' : '#3B82F6',
         },
       };
       setEdges((eds) => addEdge(newEdge, eds));
+      if (studio) committedEdit.current = true;
     },
-    [setEdges]
+    [setEdges, studio]
   );
 
   // Context menu handlers
@@ -7160,6 +7217,7 @@ function ReactFlowDesignerCanvasInner({
 
   const handlePaste = useCallback(() => {
     if (clipboard && clipboard.nodes.length > 0) {
+      if (studio) committedEdit.current = true;
       const newNodes = clipboard.nodes.map(node => ({
         ...node,
         id: `${node.id}-copy-${Date.now()}`,
@@ -7171,19 +7229,21 @@ function ReactFlowDesignerCanvasInner({
       setNodes(nds => [...nds, ...newNodes]);
     }
     setContextMenu(null);
-  }, [clipboard, setNodes]);
+  }, [clipboard, setNodes, studio]);
 
   const handleDelete = useCallback(() => {
     if (selectedNodeId) {
+      if (studio) committedEdit.current = true;
       setNodes(nds => nds.filter(n => n.id !== selectedNodeId));
       setEdges(eds => eds.filter(e => e.source !== selectedNodeId && e.target !== selectedNodeId));
       setSelectedNodeId(null);
     } else if (selectedEdgeId) {
+      if (studio) committedEdit.current = true;
       setEdges(eds => eds.filter(e => e.id !== selectedEdgeId));
       setSelectedEdgeId(null);
     }
     setContextMenu(null);
-  }, [selectedNodeId, selectedEdgeId, setNodes, setEdges]);
+  }, [selectedNodeId, selectedEdgeId, setNodes, setEdges, studio]);
 
   const handleBringToFront = useCallback(() => {
     if (selectedNodeId) {
@@ -7393,16 +7453,24 @@ function ReactFlowDesignerCanvasInner({
   }, [contextMenu]);
 
   return (
-    <ServiceConfigContext.Provider value={{ onOpenServiceConfig }}>
+    <ServiceConfigContext.Provider value={{ onOpenServiceConfig, studio }}>
     <div ref={reactFlowWrapper} className="w-full h-full relative bg-gray-50">
       <ReactFlow
         nodes={nodes}
         edges={edges}
-        onNodesChange={handleNodesChange}
-        onEdgesChange={handleEdgesChange}
+        onNodesChange={(changes) => {
+          if (changes.some(change => change.type === 'remove' || (change.type === 'position' && change.dragging === false) || (change.type === 'dimensions' && change.resizing === false))) markStudioEdit();
+          handleNodesChange(changes);
+        }}
+        onEdgesChange={(changes) => {
+          if (changes.some(change => change.type === 'remove')) markStudioEdit();
+          handleEdgesChange(changes);
+        }}
         onMove={(_, vp) => setViewportState(vp)}
         onConnect={onConnect}
-        onDrop={onDrop}
+        onDrop={studio ? undefined : onDrop}
+        nodesDraggable={!studio || !previewNodes}
+        nodesConnectable={!studio || !previewNodes}
         onDragOver={onDragOver}
         onNodeClick={(_, node) => {
           setSelectedNodeId(node.id);
@@ -7496,19 +7564,19 @@ function ReactFlowDesignerCanvasInner({
       >
         <Background 
           variant={BackgroundVariant.Dots}
-          color="#D1D5DB" 
-          gap={24} 
-          size={2}
-          style={{ backgroundColor: '#F3F4F6' }}
+          color={studio ? "#c9d0da" : "#D1D5DB"}
+          gap={studio ? 18 : 24}
+          size={studio ? 1 : 2}
+          style={{ backgroundColor: studio ? '#f7f8fa' : '#F3F4F6' }}
         />
         <Controls className="bg-white border border-gray-200 rounded-lg shadow-sm" />
-        <MiniMap 
+        {!studio && <MiniMap
           className="bg-white border border-gray-200 rounded-lg shadow-sm"
           nodeColor={(node) => {
             const n = node as DesignerNode;
             return getCategoryColor(n.data?.category)?.border || '#9CA3AF';
           }}
-        />
+        />}
         
         
         {/* Top Toolbar */}
@@ -8142,7 +8210,7 @@ function ReactFlowDesignerCanvasInner({
           document.body
         )}
       {/* Canvas Collaboration - Comments & Presence */}
-      <CanvasCollaboration architectureId={architectureId || null} />
+      {!studio && <CanvasCollaboration architectureId={architectureId || null} />}
     </div>
     </ServiceConfigContext.Provider>
   );

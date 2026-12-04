@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/app/context/AuthContext";
 import { useRouter } from "next/navigation";
+import MeetingNotesLink from "@/components/Integrations/MeetingNotesLink";
 import { 
   Link2, 
   Plus, 
@@ -184,6 +185,8 @@ export default function IntegrationsPage() {
           Connect external services to sync documents and data
         </p>
       </div>
+
+      <MeetingNotesLink href="/platform/integrations/meeting-notes" />
 
       {/* Connected Integrations */}
       {connectedIntegrations.length > 0 && (

@@ -72,7 +72,7 @@ const DIANA_MODES: DianaModeConfig[] = [
     color: 'text-purple-600',
     bgColor: 'bg-purple-100',
     description: 'General cloud consulting assistance',
-    systemPrompt: 'You are Diana, a helpful cloud solutions architect assistant.',
+    systemPrompt: 'You are Casper, a helpful cloud solutions architect assistant.',
     quickActions: ['Design an architecture', 'Explain a service', 'Best practices']
   },
   {
@@ -82,7 +82,7 @@ const DIANA_MODES: DianaModeConfig[] = [
     color: 'text-blue-600',
     bgColor: 'bg-blue-100',
     description: 'Document generation & compliance',
-    systemPrompt: 'You are Diana in Proposal Mode. Focus on generating professional proposals, checking compliance requirements, and ensuring all necessary sections are included.',
+    systemPrompt: 'You are Casper in Proposal Mode. Focus on generating professional proposals, checking compliance requirements, and ensuring all necessary sections are included.',
     quickActions: ['Generate proposal', 'Check compliance', 'Add executive summary']
   },
   {
@@ -92,7 +92,7 @@ const DIANA_MODES: DianaModeConfig[] = [
     color: 'text-amber-600',
     bgColor: 'bg-amber-100',
     description: 'Technical design & optimization',
-    systemPrompt: 'You are Diana in Architecture Mode. Focus on technical cloud architecture design, best practices, scalability patterns, and cost optimization.',
+    systemPrompt: 'You are Casper in Architecture Mode. Focus on technical cloud architecture design, best practices, scalability patterns, and cost optimization.',
     quickActions: ['Design microservices', 'Optimize costs', 'Security review']
   },
   {
@@ -102,7 +102,7 @@ const DIANA_MODES: DianaModeConfig[] = [
     color: 'text-green-600',
     bgColor: 'bg-green-100',
     description: 'Cost analysis & ROI projections',
-    systemPrompt: 'You are Diana in FinOps Mode. Focus on cost analysis, TCO calculations, ROI projections, and financial optimization strategies.',
+    systemPrompt: 'You are Casper in FinOps Mode. Focus on cost analysis, TCO calculations, ROI projections, and financial optimization strategies.',
     quickActions: ['Calculate TCO', 'ROI projection', 'Cost comparison']
   },
   {
@@ -112,7 +112,7 @@ const DIANA_MODES: DianaModeConfig[] = [
     color: 'text-rose-600',
     bgColor: 'bg-rose-100',
     description: 'Competitive analysis & positioning',
-    systemPrompt: 'You are Diana in Sales Mode. Focus on competitive analysis, value proposition, objection handling, and sales positioning strategies.',
+    systemPrompt: 'You are Casper in Sales Mode. Focus on competitive analysis, value proposition, objection handling, and sales positioning strategies.',
     quickActions: ['Competitive analysis', 'Handle objections', 'Value proposition']
   }
 ];
@@ -485,7 +485,7 @@ function PreSalesBotContent() {
         const formattedMessages: Message[] = [
           {
             role: 'assistant',
-            content: "Hi there! 👋 I'm Diana, your Cloud Solutions Architect Assistant. I can help you design cloud architectures, create technical proposals, and support your pre-sales activities. How can I assist you today?",
+            content: "Hi there! 👋 I'm Casper, your Cloud Solutions Architect Assistant. I can help you design cloud architectures, create technical proposals, and support your pre-sales activities. How can I assist you today?",
             timestamp: new Date().toISOString()
           },
           ...loadedMessages.map((msg: any) => ({
@@ -523,7 +523,7 @@ function PreSalesBotContent() {
       setShowCanvas(false);
       setMessages([{
         role: 'assistant',
-        content: "Hi there! 👋 I'm Diana, your Cloud Solutions Architect Assistant. I can help you design cloud architectures, create technical proposals, and support your pre-sales activities. How can I assist you today?",
+        content: "Hi there! 👋 I'm Casper, your Cloud Solutions Architect Assistant. I can help you design cloud architectures, create technical proposals, and support your pre-sales activities. How can I assist you today?",
         timestamp: new Date().toISOString()
       }]);
       setSessionId(null);
@@ -634,7 +634,7 @@ function PreSalesBotContent() {
     if (messages.length === 0 || (messages.length === 1 && messages[0]?.role !== 'assistant')) {
       setMessages([{
         role: 'assistant',
-        content: "Hi there! 👋 I'm Diana, your Cloud Solutions Architect Assistant. I can help you design cloud architectures, create technical proposals, and support your pre-sales activities. How can I assist you today?",
+        content: "Hi there! 👋 I'm Casper, your Cloud Solutions Architect Assistant. I can help you design cloud architectures, create technical proposals, and support your pre-sales activities. How can I assist you today?",
         timestamp: new Date().toISOString()
       }]);
     }
@@ -1670,13 +1670,13 @@ function PreSalesBotContent() {
   return (
     <div className="bg-white -m-6 h-[calc(100vh-64px)] overflow-hidden flex relative">
       {/* Drag & drop overlay — fixed to the whole viewport since drops are
-          accepted anywhere in the window while the Diana tab is open. */}
+          accepted anywhere in the window while the Casper tab is open. */}
       {isDraggingFile && (
         <div className="fixed inset-0 z-[100] bg-purple-600/10 backdrop-blur-[2px] border-4 border-dashed border-purple-400 flex items-center justify-center pointer-events-none">
           <div className="bg-white rounded-2xl shadow-xl px-8 py-6 flex flex-col items-center gap-2">
             <ImageIcon className="w-10 h-10 text-purple-600" />
-            <p className="text-slate-800 font-semibold">Drop an image or file for Diana</p>
-            <p className="text-xs text-slate-500">Diana sees images (diagrams, screenshots) and reads PDF, DOCX, XLSX, TXT, MD, CSV, JSON</p>
+            <p className="text-slate-800 font-semibold">Drop an image or file for Casper</p>
+            <p className="text-xs text-slate-500">Casper sees images (diagrams, screenshots) and reads PDF, DOCX, XLSX, TXT, MD, CSV, JSON</p>
           </div>
         </div>
       )}
@@ -1687,9 +1687,9 @@ function PreSalesBotContent() {
             {/* Diana Avatar and Greeting */}
             <div className="text-center mb-8">
               <div className="w-20 h-20 mx-auto mb-4 rounded-full overflow-hidden shadow-lg ring-4 ring-purple-100">
-                <Image src="/Diana.png" alt="Diana" width={80} height={80} className="w-full h-full object-cover" />
+                <Image src="/Diana.png" alt="Casper" width={80} height={80} className="w-full h-full object-cover" />
               </div>
-              <h1 className="text-2xl font-bold text-slate-900 mb-2">Hi, I&apos;m Diana</h1>
+              <h1 className="text-2xl font-bold text-slate-900 mb-2">Hi, I&apos;m Casper</h1>
               <p className="text-slate-500">Your AI-powered Cloud Solutions Architect</p>
             </div>
 
@@ -1766,7 +1766,7 @@ function PreSalesBotContent() {
                     }
                   }}
                   onPaste={handlePaste}
-                  placeholder={`Ask Diana (${DIANA_MODES.find(m => m.id === currentMode)?.name} Mode)...`}
+                  placeholder={`Ask Casper (${DIANA_MODES.find(m => m.id === currentMode)?.name} Mode)...`}
                   className="w-full px-5 py-4 pr-32 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-600 focus:border-transparent shadow-sm resize-none min-h-[56px] max-h-[200px]"
                   disabled={isLoading}
                   rows={1}
@@ -1810,7 +1810,7 @@ function PreSalesBotContent() {
                     type="button"
                     onClick={() => imageInputRef.current?.click()}
                     className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                    title="Upload an image for Diana to see (diagram, screenshot)"
+                    title="Upload an image for Casper to see (diagram, screenshot)"
                   >
                     <ImageIcon className="w-4 h-4" />
                   </button>
@@ -1890,7 +1890,7 @@ function PreSalesBotContent() {
                   <div className="flex items-start gap-3">
                     <Lightbulb className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm font-medium text-amber-800">Diana&apos;s Suggestions</p>
+                      <p className="text-sm font-medium text-amber-800">Casper&apos;s Suggestions</p>
                       <ul className="mt-2 space-y-1">
                         {proactiveSuggestions.map((suggestion, idx) => (
                           <li key={idx} className="text-sm text-amber-700">• {suggestion}</li>
@@ -2001,7 +2001,7 @@ function PreSalesBotContent() {
                           <div className={`flex gap-3 ${message.role === 'user' ? 'max-w-[80%]' : 'w-full'}`}>
                             {message.role === 'assistant' && (
                               <div className="w-10 h-10 rounded-full flex-shrink-0 overflow-hidden">
-                                <Image src="/Diana.png" alt="Diana" width={40} height={40} className="w-full h-full object-cover" />
+                                <Image src="/Diana.png" alt="Casper" width={40} height={40} className="w-full h-full object-cover" />
                               </div>
                             )}
                             <div className={`flex-1 ${message.role === 'user' ? 'bg-slate-100 rounded-2xl px-5 py-3' : ''}`}>
@@ -2023,7 +2023,7 @@ function PreSalesBotContent() {
                                             <span className="inline-block w-2 h-2 bg-purple-600 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
                                             <span className="inline-block w-2 h-2 bg-purple-600 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                                           </div>
-                                          <span className="text-sm font-medium">Diana is thinking...</span>
+                                          <span className="text-sm font-medium">Casper is thinking...</span>
                                         </div>
                                       </div>
                                     ) : (
@@ -2392,7 +2392,7 @@ function PreSalesBotContent() {
                       onClick={() => imageInputRef.current?.click()}
                       disabled={isLoading}
                       className="p-2.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all disabled:opacity-50"
-                      title="Upload an image for Diana to see (diagram, screenshot)"
+                      title="Upload an image for Casper to see (diagram, screenshot)"
                     >
                       <ImageIcon className="w-5 h-5" />
                     </button>
@@ -2546,7 +2546,7 @@ function PreSalesBotContent() {
                       </div>
                       <h3 className="text-lg font-medium text-gray-700 mb-2">Building Architecture...</h3>
                       <p className="text-sm text-gray-500 max-w-md">
-                        Diana is designing your architecture. It will appear here shortly.
+                        Casper is designing your architecture. It will appear here shortly.
                       </p>
                     </div>
                   </div>
